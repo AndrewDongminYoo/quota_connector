@@ -615,7 +615,7 @@ dart format --output=none --set-exit-if-changed packages/quota_core/lib packages
 ```bash
 node --check apps/connector/bin/claude_statusline_passthrough.cjs
 node --test apps/connector/test/claude_statusline_passthrough_test.cjs
-cspell .
+git ls-files -z | xargs -0 cspell --no-gitignore
 git diff --check
 ```
 
