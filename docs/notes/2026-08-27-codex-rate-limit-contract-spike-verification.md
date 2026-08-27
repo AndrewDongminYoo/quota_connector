@@ -20,9 +20,11 @@ It intentionally excludes quota percentages, reset timestamps, labels, bucket id
 
 The production command ran once against the installed executable after the final contract and lifecycle amendments.
 The shell used `set -eu`, so its final zero exit status proves that each command below completed successfully.
+The command sequence ran with `apps/connector` as its working directory.
 The read-only SQLite inspector was a temporary Dart script using `package:sqlite3` and was removed after it printed the approved aggregate fields.
 
 ```bash
+set -eu
 codex --version
 capture_dir=$(mktemp -d /private/tmp/quota-connector-live.XXXXXX)
 capture_db="$capture_dir/quota.sqlite"
