@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Dart
+        uses: dart-lang/setup-dart@7654d458321ee25acccccfdb86cd48bd95768ff1 # v1.8.0
+        with:
+          sdk: 3.13.1
+
+      - name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.19.0
+
+      - name: Install Dart dependencies
+        run: dart pub get
+
+      - name: Check Dart formatting
+        run: >-
+          dart format --output=none --set-exit-if-changed
+          packages/quota_core/lib packages/quota_core/test
+          apps/connector/bin apps/connector/lib apps/connector/test
+
+      - name: Analyze quota_core
+        working-directory: packages/quota_core
+        run: dart analyze
+
+      - name: Test quota_core
+        working-directory: packages/quota_core
+        run: dart test
+
+      - name: Analyze connector
+        working-directory: apps/connector
+        run: dart analyze
+
+      - name: Test connector
+        working-directory: apps/connector
+        run: dart test
+
+      - name: Check Claude passthrough syntax
+        run: node --check apps/connector/bin/claude_statusline_passthrough.cjs
+
+      - name: Test Claude passthrough
+        run: node --test apps/connector/test/claude_statusline_passthrough_test.cjs
+
+      - name: Check spelling
+        run: git ls-files -z | xargs -0 npx --yes cspell@10.0.1 --no-gitignore
