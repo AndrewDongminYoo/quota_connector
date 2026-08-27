@@ -2,7 +2,7 @@
 
 ## Status
 
-Approved in the 2026-08-27 conversation as the second provider contract for the personal quota connector.
+Approved after the 2026-08-27 contract-nullability and process-lifecycle review.
 
 ## Goal
 
@@ -56,23 +56,25 @@ enum QuotaWindowSlot {
 final class AccountQuotaWindowSnapshot {
   const AccountQuotaWindowSnapshot({
     required this.provider,
-    required this.limitId,
+    required this.bucketKey,
     required this.windowSlot,
     required this.usedPercent,
-    required this.windowDurationMins,
-    required this.resetsAt,
     required this.observedAt,
+    this.limitId,
     this.limitName,
+    this.windowDurationMins,
+    this.resetsAt,
     this.sourceVersion,
   });
 
   final String provider;
-  final String limitId;
+  final String bucketKey;
+  final String? limitId;
   final String? limitName;
   final QuotaWindowSlot windowSlot;
   final double usedPercent;
-  final int windowDurationMins;
-  final DateTime resetsAt;
+  final int? windowDurationMins;
+  final DateTime? resetsAt;
   final DateTime observedAt;
   final String? sourceVersion;
 }
@@ -82,9 +84,9 @@ Codex snapshots must use `provider = 'codex'`.
 Codex rows must record `sourceVersion = '0.150.0'` in this spike.
 The model must not contain a session key, thread identifier, account email, account identifier, OAuth credential, local Codex path, prompt, or repository field.
 
-The generated schema controls whether a window field can be null.
 The parser must not create a window row when `primary` or `secondary` is null.
-If the generated schema allows a field inside a non-null window to be null, update the Dart field to preserve that nullability instead of inventing a value.
+The parser must create a window row when the window object exists and `windowDurationMins` or `resetsAt` is null.
+The parser must preserve each null value without substitution.
 
 ## Protocol flow
 
@@ -115,27 +117,71 @@ Use these request shapes:
 
 The client must match responses by request identifier.
 The client must ignore unrelated notifications and must not log their payloads.
-The client must reject malformed JSON, an App Server error response, an early process exit, or end-of-stream before response `id = 1`.
+The client must reject malformed UTF-8, malformed JSON, an App Server error response, an early process exit, or end-of-stream before response `id = 1`.
+The client must continuously drain the child standard output and standard error streams.
+The client must not include raw standard error in a stable CLI error message.
 The client must close or terminate only the child process that it owns.
 The client must not leave a resident process after success or failure.
+The production client must resolve the Codex executable to one absolute symlink-resolved path before version verification and must reuse that exact path for the App Server process.
 Retry and backoff behavior are outside this spike.
+
+Use these timeout values:
+
+```plaintext
+codex --version          5 seconds
+initialize response    10 seconds
+rate-limits response   30 seconds
+EOF graceful shutdown   2 seconds
+terminate grace         2 seconds
+```
+
+If graceful shutdown does not finish in 2 seconds:
+
+1. Terminate the owned child process.
+2. Wait for a second bounded 2-second grace period.
+3. Force-kill only the owned child process if it is still running.
+
+The `codex --version` timeout must complete before the connector starts the App Server.
+An initialize timeout must return `app_server_initialize_failed`.
+A rate-limits response timeout must return `app_server_rate_limits_read_failed`.
+A process that remains after both shutdown grace periods must return `app_server_shutdown_failed`.
+A process that exits during the terminate grace period counts as successfully cleaned up.
+When an operation failure and a shutdown failure both occur, return `app_server_shutdown_failed`.
 
 The connector does not directly read or modify files under `~/.codex`.
 The spawned Codex process can use its normal installed configuration and authentication to serve the read-only App Server request.
 
 ## Response normalization
 
+Require a valid top-level result and a valid `rateLimits` bucket before selecting buckets.
+Validate the approved `rateLimits` bucket fields even when a non-empty `rateLimitsByLimitId` map wins precedence.
 Apply this precedence exactly:
 
 ```plaintext
-1. If rateLimitsByLimitId exists and is not empty, parse every bucket in the map.
-2. Otherwise, if rateLimits exists, parse that single bucket.
-3. Otherwise, return a successful empty normalized snapshot and persist no rows.
-4. For each selected bucket, create one row for each non-null primary or secondary window.
+1. If rateLimitsByLimitId is not null and is not empty, parse every map entry.
+2. Otherwise, parse the required rateLimits fallback bucket.
+3. For each selected bucket, create one row for each non-null primary or secondary window.
+4. Return a successful zero-row result only when every selected bucket has null primary and secondary windows.
+5. Treat a missing or invalid rateLimits field as codex_contract_invalid.
 ```
 
 Do not persist both `rateLimitsByLimitId` and `rateLimits` from the same response.
 This rule prevents duplicate storage of the backward-compatible `codex` bucket.
+
+Derive the technical bucket key with these rules:
+
+```plaintext
+rateLimitsByLimitId branch:
+  bucketKey = exact map key
+  limitId   = nullable bucket.limitId
+
+rateLimits fallback branch:
+  bucketKey = bucket.limitId ?? '@fallback'
+  limitId   = nullable bucket.limitId
+```
+
+If a map bucket has a non-null `limitId` that differs from its map key, return `codex_contract_invalid`.
+Do not replace a nullable upstream `limitId` with `bucketKey`.
 
 Preserve both window attributes:
 
@@ -150,9 +196,14 @@ The window duration defines the window length.
 The window slot preserves the upstream contract position.
 
 The parser must accept unknown response fields and ignore fields that are outside the normalized model.
-The parser must reject a non-finite or out-of-range `usedPercent` value.
-The parser must reject a non-positive or non-integral `windowDurationMins` value.
-The parser must read `resetsAt` as Unix seconds and convert it to a UTC `DateTime`.
+The parser must reject a non-numeric or non-finite `usedPercent` value.
+The pinned `0.150.0` JSON Schema declares `usedPercent` as an integer, so the parser must reject a non-integral value.
+The parser must apply a minimum or maximum bound only when the version-pinned JSON Schema declares that bound.
+The parser must not clamp a valid finite `usedPercent` value.
+The parser must reject a non-null `windowDurationMins` value that is non-positive or non-integral.
+The parser must preserve a null `windowDurationMins` value.
+The parser must read a non-null `resetsAt` value as Unix seconds and convert it to a UTC `DateTime`.
+The parser must preserve a null `resetsAt` value.
 The exact numeric and nullable input types must match the generated `0.150.0` schema.
 
 ## Storage contract
@@ -168,28 +219,39 @@ CREATE TABLE account_quota_window_snapshots (
   provider TEXT NOT NULL,
   observed_at_ms INTEGER NOT NULL,
   source_version TEXT,
-  limit_id TEXT NOT NULL,
+
+  bucket_key TEXT NOT NULL,
+  limit_id TEXT,
   limit_name TEXT,
-  window_slot TEXT NOT NULL,
+
+  window_slot TEXT NOT NULL
+    CHECK (window_slot IN ('primary', 'secondary')),
+
   used_percent REAL NOT NULL,
-  window_duration_mins INTEGER NOT NULL,
-  resets_at_ms INTEGER NOT NULL,
+  window_duration_mins INTEGER,
+  resets_at_ms INTEGER,
 
   PRIMARY KEY (
     provider,
     observed_at_ms,
-    limit_id,
+    bucket_key,
     window_slot
+  ),
+
+  CHECK (
+    window_duration_mins IS NULL
+    OR window_duration_mins > 0
   )
 );
 ```
 
 Store `observedAt` and `resetsAt` as UTC epoch milliseconds.
+The client must obtain `observedAt` once, immediately after it receives and validates the matching `account/rateLimits/read` response and before normalization or persistence.
 All rows from one `account/rateLimits/read` response must use one `observedAt` value.
 Persist all rows from one response in one SQLite transaction.
 If any row fails validation or insertion, persist no rows from that response.
 
-The store must support any `limitId` value and zero, one, or two windows per bucket.
+The store must support any `bucketKey` value, any nullable `limitId` value, and zero, one, or two windows per bucket.
 It must not assume that a response contains a `codex` bucket.
 
 ## Privacy contract
@@ -218,6 +280,25 @@ On success with no available windows, the command must return exit code 0 and re
 On protocol, authentication, validation, process, or persistence failure, the command must return a non-zero exit code and a stable error category.
 The command must not include raw App Server payloads in standard output or standard error.
 
+Use these stable error categories:
+
+```plaintext
+invalid_input
+codex_not_found
+codex_version_failed
+codex_version_mismatch
+app_server_start_failed
+app_server_initialize_failed
+app_server_rate_limits_read_failed
+app_server_protocol_invalid
+codex_contract_invalid
+persistence_failed
+app_server_shutdown_failed
+```
+
+Do not parse human-readable authentication messages.
+If the `0.150.0` protocol does not provide a stable authentication error code, include authentication failures in `app_server_rate_limits_read_failed`.
+
 ## Test matrix
 
 Write each behavioral test before its production code.
@@ -237,6 +318,20 @@ Write each behavioral test before its production code.
 8. A process test must prove that the client sends `initialize`, waits for its response, sends `initialized`, sends `account/rateLimits/read`, and exits without leaving the fake child process resident.
 9. A process test must prove that malformed JSON, an App Server error response, and premature process exit return stable failures without exposing the source payload.
 10. A process-level CLI test must prove that the one-shot command writes a queryable SQLite database and a privacy-minimal acknowledgement.
+11. A fixture contains a non-null `primary` window with null `windowDurationMins` and null `resetsAt`.
+    The parser and store must preserve the row with both metadata fields set to null.
+12. A fallback fixture has null `rateLimitsByLimitId`, a null `rateLimits.limitId`, and a non-null `primary` window.
+    The stored row must use `bucketKey = '@fallback'` and preserve `limitId = null`.
+13. A fixture contains an empty `rateLimitsByLimitId` map and a fallback window.
+    The parser must use the required `rateLimits` bucket.
+14. A fixture omits the required `rateLimits` field.
+    The parser must return `codex_contract_invalid` instead of a successful zero-row result.
+15. A map fixture uses `codex_other` as the map key and `codex` as the non-null bucket `limitId`.
+    The parser must return `codex_contract_invalid` without persistence.
+16. A version process returns `codex-cli 0.150.1`.
+    The command must not start the App Server or modify the database.
+17. Process tests must cover an initialize or rate-limits response timeout and a child that remains after standard input closes.
+    The client must return the phase-specific error category and must not leave the owned child resident.
 
 The implementation must also run one real `account/rateLimits/read` request against the installed `codex-cli 0.150.0`.
 The verification must inspect only the projected fields and row counts.
@@ -272,8 +367,8 @@ It must refresh the full state with `account/rateLimits/read` instead of treatin
 4. One real `account/rateLimits/read` response is received.
 5. A sanitized fixture preserves the verified response shape without personal data.
 6. The parser implements `rateLimitsByLimitId` precedence and `rateLimits` fallback.
-7. The parser handles arbitrary `limitId` values and nullable `primary` or `secondary` windows.
-8. The normalized model preserves the window slot and duration.
+7. The parser handles arbitrary bucket keys, nullable `limitId` values, and nullable `primary` or `secondary` windows.
+8. The normalized model preserves the window slot and nullable window metadata.
 9. One response persists in one SQLite transaction.
 10. Synthetic parser tests and the SQLite round-trip test pass.
 11. The connector does not modify `~/.codex` or existing Codex settings.

@@ -1,0 +1,159 @@
+import 'dart:io';
+
+import 'package:quota_connector/quota_connector.dart';
+import 'package:quota_core/quota_core.dart';
+import 'package:sqlite3/sqlite3.dart';
+import 'package:test/test.dart';
+
+void main() {
+  late Directory temporaryDirectory;
+  late String databasePath;
+
+  setUp(() async {
+    temporaryDirectory = await Directory.systemTemp.createTemp(
+      'capture-codex-command-test-',
+    );
+    databasePath = '${temporaryDirectory.path}/quota.sqlite';
+  });
+
+  tearDown(() async {
+    await temporaryDirectory.delete(recursive: true);
+  });
+
+  test('persists one normalized response and reports its row count', () async {
+    final command = CaptureCodexRateLimitsCommand(
+      readRateLimits: () async => [
+        _snapshot('codex', QuotaWindowSlot.primary),
+        _snapshot('codex', QuotaWindowSlot.secondary),
+      ],
+    );
+
+    final result = await command.run(['--database', databasePath]);
+
+    expect(result.exitCode, 0);
+    expect(result.payload, {
+      'accepted': true,
+      'provider': 'codex',
+      'persistedRows': 2,
+      'sourceVersion': '0.150.0',
+    });
+
+    final database = sqlite3.open(databasePath);
+    addTearDown(database.close);
+    final rows = database.select('''
+      SELECT provider, source_version, bucket_key, window_slot
+      FROM account_quota_window_snapshots
+      ORDER BY window_slot
+    ''');
+    expect(rows, hasLength(2));
+    expect(rows.first['provider'], 'codex');
+    expect(rows.first['source_version'], '0.150.0');
+    expect(rows.first['bucket_key'], 'codex');
+    expect(rows.map((row) => row['window_slot']).toSet(), {
+      'primary',
+      'secondary',
+    });
+  });
+
+  test('reports a successful zero-row snapshot', () async {
+    final command = CaptureCodexRateLimitsCommand(
+      readRateLimits: () async => const [],
+    );
+
+    final result = await command.run(['--database', databasePath]);
+
+    expect(result.exitCode, 0);
+    expect(result.payload, {
+      'accepted': true,
+      'provider': 'codex',
+      'persistedRows': 0,
+      'sourceVersion': '0.150.0',
+    });
+
+    final database = sqlite3.open(databasePath);
+    addTearDown(database.close);
+    final count = database.select('''
+      SELECT count(*) AS count
+      FROM account_quota_window_snapshots
+    ''').single['count'];
+    expect(count, 0);
+  });
+
+  test('rejects a non-absolute database path before reading Codex', () async {
+    var readCalled = false;
+    final command = CaptureCodexRateLimitsCommand(
+      readRateLimits: () async {
+        readCalled = true;
+        return const [];
+      },
+    );
+
+    final result = await command.run(['--database', 'relative.sqlite']);
+
+    expect(result.exitCode, 64);
+    expect(result.payload, {'accepted': false, 'error': 'invalid_input'});
+    expect(readCalled, isFalse);
+  });
+
+  test('does not create a database after a version mismatch', () async {
+    final command = CaptureCodexRateLimitsCommand(
+      readRateLimits: () async {
+        throw const CodexCaptureFailure('codex_version_mismatch');
+      },
+    );
+
+    final result = await command.run(['--database', databasePath]);
+
+    expect(result.exitCode, 1);
+    expect(result.payload, {
+      'accepted': false,
+      'error': 'codex_version_mismatch',
+    });
+    expect(File(databasePath).existsSync(), isFalse);
+  });
+
+  test('does not create a database after a contract failure', () async {
+    final command = CaptureCodexRateLimitsCommand(
+      readRateLimits: () async {
+        throw const CodexCaptureFailure('codex_contract_invalid');
+      },
+    );
+
+    final result = await command.run(['--database', databasePath]);
+
+    expect(result.exitCode, 1);
+    expect(result.payload, {
+      'accepted': false,
+      'error': 'codex_contract_invalid',
+    });
+    expect(File(databasePath).existsSync(), isFalse);
+  });
+
+  test('reports persistence failure without exposing SQLite text', () async {
+    final command = CaptureCodexRateLimitsCommand(
+      readRateLimits: () async => [_snapshot('codex', QuotaWindowSlot.primary)],
+    );
+
+    final result = await command.run(['--database', '/dev/null']);
+
+    expect(result.exitCode, 1);
+    expect(result.payload, {'accepted': false, 'error': 'persistence_failed'});
+  });
+}
+
+AccountQuotaWindowSnapshot _snapshot(
+  String bucketKey,
+  QuotaWindowSlot windowSlot,
+) {
+  return AccountQuotaWindowSnapshot(
+    provider: 'codex',
+    bucketKey: bucketKey,
+    limitId: bucketKey,
+    windowSlot: windowSlot,
+    usedPercent: 12,
+    observedAt: DateTime.parse('2026-08-27T00:00:00Z'),
+    windowDurationMins: 300,
+    resetsAt: null,
+    sourceVersion: '0.150.0',
+  );
+}
