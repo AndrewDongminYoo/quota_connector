@@ -133,6 +133,26 @@ void main() {
     );
   });
 
+  test('validates the required fallback before selecting map buckets', () {
+    expect(
+      () => parse({
+        'rateLimits': {'limitId': 7},
+        'rateLimitsByLimitId': {
+          'codex': {
+            'limitId': 'codex',
+            'primary': {
+              'usedPercent': 1,
+              'windowDurationMins': 15,
+              'resetsAt': 1787792400,
+            },
+            'secondary': null,
+          },
+        },
+      }),
+      throwsFormatException,
+    );
+  });
+
   test('rejects a map key that differs from the non-null limit ID', () {
     expect(
       () => parse({
@@ -173,20 +193,28 @@ void main() {
     expect(snapshot.windows.single.limitId, isNull);
   });
 
-  test('rejects non-numeric and non-finite used percentages', () {
-    for (final invalidValue in <Object>['12', double.nan, double.infinity]) {
-      expect(
-        () => parse(_fallbackWithWindow(usedPercent: invalidValue)),
-        throwsFormatException,
-        reason: 'accepted $invalidValue',
-      );
-    }
-  });
+  test(
+    'rejects non-numeric, non-finite, and non-integral used percentages',
+    () {
+      for (final invalidValue in <Object>[
+        '12',
+        12.5,
+        double.nan,
+        double.infinity,
+      ]) {
+        expect(
+          () => parse(_fallbackWithWindow(usedPercent: invalidValue)),
+          throwsFormatException,
+          reason: 'accepted $invalidValue',
+        );
+      }
+    },
+  );
 
   test('does not clamp a finite used percentage above 100', () {
-    final snapshot = parse(_fallbackWithWindow(usedPercent: 101.5));
+    final snapshot = parse(_fallbackWithWindow(usedPercent: 101));
 
-    expect(snapshot.windows.single.usedPercent, 101.5);
+    expect(snapshot.windows.single.usedPercent, 101.0);
   });
 
   test('rejects non-positive and non-integral window durations', () {

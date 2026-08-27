@@ -30,7 +30,7 @@ void main() {
         limitId: null,
         limitName: null,
         slot: QuotaWindowSlot.primary,
-        usedPercent: 101.5,
+        usedPercent: 101,
         duration: null,
         resetsAt: null,
       ),
@@ -72,7 +72,7 @@ void main() {
     expect(fallback['limit_id'], isNull);
     expect(fallback['limit_name'], isNull);
     expect(fallback['window_slot'], 'primary');
-    expect(fallback['used_percent'], 101.5);
+    expect(fallback['used_percent'], 101.0);
     expect(fallback['window_duration_mins'], isNull);
     expect(fallback['resets_at_ms'], isNull);
 

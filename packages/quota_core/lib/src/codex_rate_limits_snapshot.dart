@@ -9,11 +9,22 @@ final class CodexRateLimitsSnapshot {
     required String sourceVersion,
   }) {
     final fallback = _requiredMap(result['rateLimits'], 'rateLimits');
+    final fallbackLimitId = _optionalString(
+      fallback['limitId'],
+      'rateLimits.limitId',
+    );
+    final normalizedObservedAt = observedAt.toUtc();
+    final fallbackWindows = _parseBucket(
+      bucketKey: fallbackLimitId ?? '@fallback',
+      bucket: fallback,
+      isMapEntry: false,
+      observedAt: normalizedObservedAt,
+      sourceVersion: sourceVersion,
+    ).toList(growable: false);
     final bucketMap = _optionalBucketMap(
       result['rateLimitsByLimitId'],
       'rateLimitsByLimitId',
     );
-    final normalizedObservedAt = observedAt.toUtc();
     final windows = <AccountQuotaWindowSnapshot>[];
 
     if (bucketMap != null && bucketMap.isNotEmpty) {
@@ -29,19 +40,7 @@ final class CodexRateLimitsSnapshot {
         );
       }
     } else {
-      final limitId = _optionalString(
-        fallback['limitId'],
-        'rateLimits.limitId',
-      );
-      windows.addAll(
-        _parseBucket(
-          bucketKey: limitId ?? '@fallback',
-          bucket: fallback,
-          isMapEntry: false,
-          observedAt: normalizedObservedAt,
-          sourceVersion: sourceVersion,
-        ),
-      );
+      windows.addAll(fallbackWindows);
     }
 
     return CodexRateLimitsSnapshot._(List.unmodifiable(windows));
@@ -157,7 +156,10 @@ _ParsedWindow? _parseWindow(
   final window = _requiredMap(value, fieldName);
   return _ParsedWindow(
     slot: slot,
-    usedPercent: _finiteNumber(window['usedPercent'], '$fieldName.usedPercent'),
+    usedPercent: _finiteIntegerNumber(
+      window['usedPercent'],
+      '$fieldName.usedPercent',
+    ),
     windowDurationMins: _optionalPositiveInteger(
       window['windowDurationMins'],
       '$fieldName.windowDurationMins',
@@ -187,9 +189,9 @@ String? _optionalString(Object? value, String fieldName) {
   return value;
 }
 
-double _finiteNumber(Object? value, String fieldName) {
-  if (value is! num || !value.isFinite) {
-    throw FormatException('$fieldName must be a finite number');
+double _finiteIntegerNumber(Object? value, String fieldName) {
+  if (value is! num || !value.isFinite || value != value.truncate()) {
+    throw FormatException('$fieldName must be a finite integer');
   }
   return value.toDouble();
 }
