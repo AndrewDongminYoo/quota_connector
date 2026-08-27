@@ -4,6 +4,7 @@
 .vscode/*
 !.vscode/launch.json
 !.vscode/settings.json
+.worktrees/
 
 .packages
 .pub/
