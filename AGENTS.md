@@ -1,0 +1,26 @@
+# Agent Connector UI
+
+## Scope
+
+Build a privacy-minimal personal connector for Claude and Codex usage state.
+The first delivery is a Claude status-line ingestion spike only.
+Do not add mobile UI, push relay, launchd installation, network calls, Codex integration, or automatic edits to `~/.claude` or `~/.codex` until a separately approved task requires them.
+
+## Data handling
+
+Never persist or transmit prompt text, source code, repository names, absolute working paths, OAuth credentials, or raw session IDs.
+Persist an installation-keyed HMAC of `session_id` only when session correlation is necessary.
+Keep the installation key as binary SQLite metadata in the explicitly selected local database during the spike.
+
+## Engineering
+
+Use Dart packages under `packages/` and applications under `apps/`.
+Write a failing behavioral test before production Dart code.
+Use SQLite through the Dart `sqlite3` package for durable connector state; do not shell out to the `sqlite3` executable.
+Keep the status-line caller fail-open: an ingest failure must not alter its rendered output.
+
+## Verification
+
+Run `dart test` for the affected package after every behavior change.
+Run the CLI against a fixture and inspect only normalized SQLite fields before claiming ingestion works.
+Do not install Trunk in this repository while the separate Trunk daemon-growth diagnosis is unresolved.
