@@ -1,0 +1,13 @@
+{
+  "session_id": "session-for-test-only",
+  "rate_limits": {
+    "five_hour": {
+      "used_percentage": 72.5,
+      "resets_at": "2026-08-26T05:40:00Z"
+    },
+    "seven_day": {
+      "used_percentage": 43,
+      "resets_at": "2026-08-30T00:00:00Z"
+    }
+  }
+}
