@@ -14,6 +14,7 @@ final class SqliteQuotaSnapshotStore {
   static SqliteQuotaSnapshotStore open(String databasePath) {
     File(databasePath).parent.createSync(recursive: true);
     final database = sqlite3.open(databasePath);
+    database.execute('PRAGMA busy_timeout = 100');
     database.execute('''
       CREATE TABLE IF NOT EXISTS quota_snapshots (
         id INTEGER PRIMARY KEY,

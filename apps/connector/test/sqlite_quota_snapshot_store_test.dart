@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:quota_connector/quota_connector.dart';
 import 'package:quota_core/quota_core.dart';
@@ -71,6 +73,45 @@ void main() {
     expect(firstSecret, hasLength(32));
     expect(secondStore.installationSecret, firstSecret);
   });
+
+  test(
+    'waits for a brief SQLite write lock instead of dropping a snapshot',
+    () async {
+      final databasePath = '${temporaryDirectory.path}/quota.sqlite';
+      final initialStore = SqliteQuotaSnapshotStore.open(databasePath);
+      initialStore.close();
+
+      final blockingDatabase = sqlite3.open(databasePath);
+      addTearDown(() {
+        if (!blockingDatabase.autocommit) {
+          blockingDatabase.execute('ROLLBACK');
+        }
+        blockingDatabase.close();
+      });
+      blockingDatabase.execute('BEGIN EXCLUSIVE');
+
+      final messages = ReceivePort();
+      addTearDown(messages.close);
+      final messageIterator = StreamIterator<Object?>(messages);
+      final isolate = await Isolate.spawn(_saveSnapshotInIsolate, (
+        databasePath,
+        messages.sendPort,
+      ));
+      addTearDown(() => isolate.kill(priority: Isolate.immediate));
+
+      expect(await messageIterator.moveNext(), isTrue);
+      expect(messageIterator.current, 'started');
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      blockingDatabase.execute('COMMIT');
+
+      expect(await messageIterator.moveNext(), isTrue);
+      expect(messageIterator.current, isNull);
+      final rows = blockingDatabase.select(
+        'SELECT count(*) AS count FROM quota_snapshots',
+      );
+      expect(rows.single['count'], 1);
+    },
+  );
 }
 
 ClaudeStatuslineSnapshot _snapshot() {
@@ -91,4 +132,20 @@ ClaudeStatuslineSnapshot _snapshot() {
     observedAt: DateTime.parse('2026-08-26T01:23:45Z'),
     installationSecret: utf8.encode('test-installation-secret'),
   );
+}
+
+void _saveSnapshotInIsolate((String, SendPort) message) {
+  final (databasePath, sendPort) = message;
+  sendPort.send('started');
+  try {
+    final store = SqliteQuotaSnapshotStore.open(databasePath);
+    try {
+      store.save(_snapshot());
+    } finally {
+      store.close();
+    }
+    sendPort.send(null);
+  } on Object catch (error) {
+    sendPort.send(error.toString());
+  }
 }
