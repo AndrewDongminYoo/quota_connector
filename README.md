@@ -10,7 +10,7 @@ The connector accepts fixture-compatible Claude status-line JSON, normalizes 5-h
 The Claude status-line passthrough sends only the normalized quota input to the connector and forwards the original JSON to the existing renderer byte-for-byte.
 Connector failures and a 250ms connector timeout do not change the renderer input or the passthrough exit code.
 
-The adapter is not installed and Claude settings remain unchanged.
+The repository does not install the adapter or edit Claude settings automatically.
 The milestone does not start a background daemon, call provider or relay APIs, send notifications, or include mobile UI.
 
 ## Verify locally
@@ -29,6 +29,37 @@ The tested pipeline shape is:
 
 ```sh
 node <absolute adapter path> --connector <bundle executable path> --database <absolute database path> | node "$HOME/.claude/hooks/statusline.cjs"
+```
+
+## User-local installation
+
+The verified user-local installation keeps the complete CLI bundle together and separates executable files from local state:
+
+- CLI bundle: `$HOME/.local/share/quota_connector/cli/`
+- Passthrough adapter: `$HOME/.local/share/quota_connector/claude_statusline_passthrough.cjs`
+- SQLite state: `$HOME/.local/state/quota_connector/quota.sqlite3`
+- Existing renderer: `$HOME/.claude/hooks/statusline.cjs`
+
+Activation changes only `statusLine.command` in `$HOME/.claude/settings.json`:
+
+```json
+{
+  "statusLine": {
+    "command": "node \"$HOME/.local/share/quota_connector/claude_statusline_passthrough.cjs\" --connector \"$HOME/.local/share/quota_connector/cli/bundle/bin/quota_connector\" --database \"$HOME/.local/state/quota_connector/quota.sqlite3\" | node \"$HOME/.claude/hooks/statusline.cjs\"",
+    "type": "command"
+  }
+}
+```
+
+Rollback restores the original renderer command without deleting the installed bundle, adapter, or SQLite state:
+
+```json
+{
+  "statusLine": {
+    "command": "node \"$HOME/.claude/hooks/statusline.cjs\"",
+    "type": "command"
+  }
+}
 ```
 
 ## Measured behavior
@@ -54,6 +85,9 @@ The renderer comparison used 50 samples per path and kept the rendered output by
 | Existing renderer | 42.9ms | 47.3ms | 48.8ms |
 | Adapter and renderer | 78.2ms | 83.4ms | 140.5ms |
 | Unavailable connector and renderer | 67.3ms | 72.5ms | 79.2ms |
+
+The installed smoke check on 2026-08-27 used 10 adapter-and-renderer samples with the installed bundle and a temporary SQLite database.
+It measured p50 at 63.1ms and p95 and worst at 81.9ms.
 
 ## Ingestion spike verification
 
