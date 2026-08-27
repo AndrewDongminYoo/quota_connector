@@ -1,0 +1,14 @@
+name: quota_core
+description: Provider-neutral quota snapshot normalization for Agent Connector UI.
+version: 0.1.0-dev.0
+publish_to: none
+resolution: workspace
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  crypto: ^3.0.7
+
+dev_dependencies:
+  test: ^1.26.3
