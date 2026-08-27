@@ -26,6 +26,7 @@ void main() {
       final client = CodexAppServerRateLimitsClient(
         executable: '/test/codex',
         launcher: launcher,
+        executableResolver: (executable) => executable,
         clock: () {
           clockCalls += 1;
           return DateTime.parse('2026-08-27T04:00:00+04:00');
@@ -68,6 +69,36 @@ void main() {
     },
   );
 
+  test(
+    'resolves one executable path and reuses it for both processes',
+    () async {
+      final launcher = FakeCodexProcessLauncher([
+        FakeCodexProcessHandle.version('codex-cli 0.150.0'),
+        _respondingAppServer(_validResult()),
+      ]);
+      var resolveCalls = 0;
+      final client = CodexAppServerRateLimitsClient(
+        executable: 'codex',
+        launcher: launcher,
+        executableResolver: (executable) {
+          resolveCalls += 1;
+          expect(executable, 'codex');
+          return '/resolved/codex';
+        },
+        clock: () => DateTime.parse('2026-08-27T00:00:00Z'),
+        timeouts: fastTimeouts,
+      );
+
+      await client.read();
+
+      expect(resolveCalls, 1);
+      expect(launcher.starts.map((start) => start.executable), [
+        '/resolved/codex',
+        '/resolved/codex',
+      ]);
+    },
+  );
+
   test('stops before App Server start when the version mismatches', () async {
     final version = FakeCodexProcessHandle.version('codex-cli 0.150.1');
     final launcher = FakeCodexProcessLauncher([version]);
@@ -106,6 +137,7 @@ void main() {
     );
     final client = CodexAppServerRateLimitsClient(
       launcher: launcher,
+      executableResolver: (executable) => executable,
       timeouts: fastTimeouts,
     );
 
@@ -131,6 +163,29 @@ void main() {
     await _expectFailure(client.read(), 'app_server_protocol_invalid');
 
     expect(appServer.stdinClosed, isTrue);
+    expect(appServer.hasExited, isTrue);
+  });
+
+  test('rejects malformed UTF-8 instead of replacement-decoding it', () async {
+    final appServer = FakeCodexProcessHandle(
+      onLine: (process, line) {
+        final message = Map<String, Object?>.from(jsonDecode(line) as Map);
+        if (message['id'] == 0) {
+          process.emitStdoutBytes([
+            ...utf8.encode('{"id":0,"result":{"label":"'),
+            0x80,
+            ...utf8.encode('"}}\n'),
+          ]);
+        } else if (message['id'] == 1) {
+          process.emitJson({'id': 1, 'result': _validResult()});
+        }
+      },
+      onCloseStdin: (process) => process.exit(0),
+    );
+    final client = _clientWithAppServer(appServer);
+
+    await _expectFailure(client.read(), 'app_server_protocol_invalid');
+
     expect(appServer.hasExited, isTrue);
   });
 
@@ -237,6 +292,47 @@ void main() {
     expect(appServer.hasExited, isTrue);
   });
 
+  test(
+    'keeps a successful result when the child exits after terminate',
+    () async {
+      final appServer = _respondingAppServer(
+        _validResult(),
+        exitOnClose: false,
+      );
+      final client = _clientWithAppServer(appServer);
+
+      final windows = await client.read();
+
+      expect(windows, hasLength(1));
+      expect(appServer.terminated, isTrue);
+      expect(appServer.forceKilled, isFalse);
+      expect(appServer.hasExited, isTrue);
+    },
+  );
+
+  test(
+    'shutdown failure takes precedence when force-kill cannot stop child',
+    () async {
+      final appServer = _appServerForMessages(
+        (process, message) {
+          if (message['id'] == 0) {
+            process.emitJson({'id': 0, 'result': <String, Object?>{}});
+          }
+        },
+        exitOnClose: false,
+        terminateExits: false,
+        forceKillExits: false,
+      );
+      final client = _clientWithAppServer(appServer);
+
+      await _expectFailure(client.read(), 'app_server_shutdown_failed');
+
+      expect(appServer.terminated, isTrue);
+      expect(appServer.forceKilled, isTrue);
+      expect(appServer.hasExited, isFalse);
+    },
+  );
+
   test('bounds a version timeout and never starts the App Server', () async {
     final version = FakeCodexProcessHandle(terminateExits: false);
     final launcher = FakeCodexProcessLauncher([version]);
@@ -254,6 +350,7 @@ void main() {
 CodexAppServerRateLimitsClient _client(CodexProcessLauncher launcher) {
   return CodexAppServerRateLimitsClient(
     launcher: launcher,
+    executableResolver: (executable) => executable,
     clock: () => DateTime.parse('2026-08-27T00:00:00Z'),
     timeouts: fastTimeouts,
   );
@@ -274,6 +371,7 @@ FakeCodexProcessHandle _respondingAppServer(
   Map<String, Object?> result, {
   bool exitOnClose = true,
   bool terminateExits = true,
+  bool forceKillExits = true,
 }) {
   return _appServerForMessages(
     (process, message) {
@@ -289,6 +387,7 @@ FakeCodexProcessHandle _respondingAppServer(
     },
     exitOnClose: exitOnClose,
     terminateExits: terminateExits,
+    forceKillExits: forceKillExits,
   );
 }
 
@@ -297,6 +396,7 @@ FakeCodexProcessHandle _appServerForMessages(
   onMessage, {
   bool exitOnClose = true,
   bool terminateExits = true,
+  bool forceKillExits = true,
 }) {
   return FakeCodexProcessHandle(
     onLine: (process, line) {
@@ -304,6 +404,7 @@ FakeCodexProcessHandle _appServerForMessages(
     },
     onCloseStdin: exitOnClose ? (process) => process.exit(0) : null,
     terminateExits: terminateExits,
+    forceKillExits: forceKillExits,
   );
 }
 

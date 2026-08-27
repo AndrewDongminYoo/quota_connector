@@ -6,6 +6,8 @@ import 'package:quota_core/quota_core.dart';
 
 const _sourceVersion = '0.150.0';
 
+typedef CodexExecutableResolver = String Function(String executable);
+
 abstract interface class CodexProcessLauncher {
   Future<CodexProcessHandle> start(String executable, List<String> arguments);
 }
@@ -63,22 +65,31 @@ final class CodexAppServerRateLimitsClient {
   CodexAppServerRateLimitsClient({
     this.executable = 'codex',
     CodexProcessLauncher launcher = const SystemCodexProcessLauncher(),
+    CodexExecutableResolver? executableResolver,
     DateTime Function()? clock,
     this.timeouts = const CodexAppServerTimeouts(),
   }) : _launcher = launcher,
+       _executableResolver = executableResolver ?? _resolveExecutable,
        _clock = clock ?? _utcNow;
 
   final String executable;
   final CodexProcessLauncher _launcher;
+  final CodexExecutableResolver _executableResolver;
   final DateTime Function() _clock;
   final CodexAppServerTimeouts timeouts;
 
   Future<List<AccountQuotaWindowSnapshot>> read() async {
-    await _verifyVersion();
+    final String resolvedExecutable;
+    try {
+      resolvedExecutable = _executableResolver(executable);
+    } on FileSystemException {
+      throw const CodexCaptureFailure('codex_not_found');
+    }
+    await _verifyVersion(resolvedExecutable);
 
     final CodexProcessHandle process;
     try {
-      process = await _launcher.start(executable, const ['app-server']);
+      process = await _launcher.start(resolvedExecutable, const ['app-server']);
     } on ProcessException {
       throw const CodexCaptureFailure('app_server_start_failed');
     } on FileSystemException {
@@ -143,24 +154,24 @@ final class CodexAppServerRateLimitsClient {
       );
     }
 
-    final gracefulShutdown = await _shutdown(process);
+    final shutdownSucceeded = await _shutdown(process);
     await messages.cancel();
     await _drainBounded(lineReader.drained, timeouts.terminateGrace);
     await _drainBounded(standardErrorDrain, timeouts.terminateGrace);
 
+    if (!shutdownSucceeded) {
+      throw const CodexCaptureFailure('app_server_shutdown_failed');
+    }
     if (operationFailure != null) {
       throw operationFailure;
-    }
-    if (!gracefulShutdown) {
-      throw const CodexCaptureFailure('app_server_shutdown_failed');
     }
     return windows!;
   }
 
-  Future<void> _verifyVersion() async {
+  Future<void> _verifyVersion(String resolvedExecutable) async {
     final CodexProcessHandle process;
     try {
-      process = await _launcher.start(executable, const ['--version']);
+      process = await _launcher.start(resolvedExecutable, const ['--version']);
     } on ProcessException catch (error) {
       if (error.errorCode == 2) {
         throw const CodexCaptureFailure('codex_not_found');
@@ -170,9 +181,7 @@ final class CodexAppServerRateLimitsClient {
       throw const CodexCaptureFailure('codex_version_failed');
     }
 
-    final standardOutput = process.stdout
-        .transform(const Utf8Decoder(allowMalformed: true))
-        .join();
+    final standardOutput = process.stdout.transform(const Utf8Decoder()).join();
     final standardErrorDrain = process.stderr.drain<void>();
 
     try {
@@ -211,20 +220,19 @@ final class CodexAppServerRateLimitsClient {
   }
 
   Future<bool> _shutdown(CodexProcessHandle process) async {
-    var closeSucceeded = true;
     try {
       await process.closeStdin();
     } on Object {
-      closeSucceeded = false;
+      // Continue with owned-child exit and escalation checks.
     }
 
     if (await _exitsWithin(process, timeouts.gracefulShutdown)) {
-      return closeSucceeded;
+      return true;
     }
 
     process.terminate();
     if (await _exitsWithin(process, timeouts.terminateGrace)) {
-      return false;
+      return true;
     }
 
     process.forceKill();
@@ -331,6 +339,31 @@ Future<void> _drainBounded(Future<void> drain, Duration timeout) async {
 
 DateTime _utcNow() => DateTime.now().toUtc();
 
+String _resolveExecutable(String executable) {
+  final isAbsolute =
+      executable.startsWith(Platform.pathSeparator) ||
+      (Platform.isWindows && RegExp(r'^[A-Za-z]:[\\/]').hasMatch(executable));
+  if (isAbsolute || executable.contains('/') || executable.contains('\\')) {
+    return File(executable).absolute.resolveSymbolicLinksSync();
+  }
+
+  final searchPath = Platform.environment['PATH'];
+  if (searchPath == null || searchPath.isEmpty) {
+    throw FileSystemException('Executable search path is unavailable.');
+  }
+  final separator = Platform.isWindows ? ';' : ':';
+  for (final directoryPath in searchPath.split(separator)) {
+    final directory = directoryPath.isEmpty
+        ? Directory.current.path
+        : directoryPath;
+    final candidate = File('$directory${Platform.pathSeparator}$executable');
+    if (candidate.existsSync()) {
+      return candidate.resolveSymbolicLinksSync();
+    }
+  }
+  throw FileSystemException('Executable was not found.');
+}
+
 final class _JsonLineReader {
   _JsonLineReader(Stream<List<int>> source) {
     drained = _drain(source);
@@ -346,7 +379,7 @@ final class _JsonLineReader {
     try {
       await for (final line
           in source
-              .transform(const Utf8Decoder(allowMalformed: true))
+              .transform(const Utf8Decoder())
               .transform(const LineSplitter())) {
         if (protocolInvalid || line.isEmpty) {
           continue;

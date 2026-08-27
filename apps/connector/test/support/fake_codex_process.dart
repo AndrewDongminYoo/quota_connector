@@ -120,8 +120,12 @@ final class FakeCodexProcessHandle implements CodexProcessHandle {
   }
 
   void emitStdout(String value) {
+    emitStdoutBytes(utf8.encode(value));
+  }
+
+  void emitStdoutBytes(List<int> value) {
     if (!_stdout.isClosed) {
-      _stdout.add(utf8.encode(value));
+      _stdout.add(value);
     }
   }
 
