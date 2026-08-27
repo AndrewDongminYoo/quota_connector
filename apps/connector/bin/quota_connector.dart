@@ -1,21 +1,31 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:quota_connector/src/capture_codex_rate_limits_command.dart';
 import 'package:quota_connector/src/ingest_claude_statusline_command.dart';
 
 Future<void> main(List<String> arguments) async {
-  if (arguments.isEmpty || arguments.first != 'ingest-claude-statusline') {
-    stdout.writeln(
-      jsonEncode({'accepted': false, 'error': 'unsupported_command'}),
+  if (arguments.isNotEmpty && arguments.first == 'ingest-claude-statusline') {
+    final result = await const IngestClaudeStatuslineCommand().run(
+      arguments: arguments.skip(1).toList(),
+      standardInput: await stdin.transform(utf8.decoder).join(),
     );
-    exitCode = 64;
+    stdout.writeln(jsonEncode(result.payload));
+    exitCode = result.exitCode;
     return;
   }
 
-  final result = await const IngestClaudeStatuslineCommand().run(
-    arguments: arguments.skip(1).toList(),
-    standardInput: await stdin.transform(utf8.decoder).join(),
+  if (arguments.isNotEmpty && arguments.first == 'capture-codex-rate-limits') {
+    final result = await CaptureCodexRateLimitsCommand().run(
+      arguments.skip(1).toList(),
+    );
+    stdout.writeln(jsonEncode(result.payload));
+    exitCode = result.exitCode;
+    return;
+  }
+
+  stdout.writeln(
+    jsonEncode({'accepted': false, 'error': 'unsupported_command'}),
   );
-  stdout.writeln(jsonEncode(result.payload));
-  exitCode = result.exitCode;
+  exitCode = 64;
 }
