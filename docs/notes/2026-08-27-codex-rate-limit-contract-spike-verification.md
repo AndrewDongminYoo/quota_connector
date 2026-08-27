@@ -1,5 +1,7 @@
 # Codex Rate-Limit Contract Spike Verification
 
+<!-- cspell:ignore odex pgrep -->
+
 ## Scope
 
 This note records privacy-minimal evidence from the one-shot `codex-cli 0.150.0` contract spike.
