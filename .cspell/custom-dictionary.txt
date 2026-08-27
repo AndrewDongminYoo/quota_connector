@@ -1,4 +1,5 @@
-# Custom Dictionary Words
+agentcat
+coalescible
 HMAC
 pinact
 statusline
