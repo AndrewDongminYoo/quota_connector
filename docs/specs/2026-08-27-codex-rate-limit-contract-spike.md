@@ -117,11 +117,12 @@ Use these request shapes:
 
 The client must match responses by request identifier.
 The client must ignore unrelated notifications and must not log their payloads.
-The client must reject malformed JSON, an App Server error response, an early process exit, or end-of-stream before response `id = 1`.
+The client must reject malformed UTF-8, malformed JSON, an App Server error response, an early process exit, or end-of-stream before response `id = 1`.
 The client must continuously drain the child standard output and standard error streams.
 The client must not include raw standard error in a stable CLI error message.
 The client must close or terminate only the child process that it owns.
 The client must not leave a resident process after success or failure.
+The production client must resolve the Codex executable to one absolute symlink-resolved path before version verification and must reuse that exact path for the App Server process.
 Retry and backoff behavior are outside this spike.
 
 Use these timeout values:
@@ -144,6 +145,8 @@ The `codex --version` timeout must complete before the connector starts the App 
 An initialize timeout must return `app_server_initialize_failed`.
 A rate-limits response timeout must return `app_server_rate_limits_read_failed`.
 A process that remains after both shutdown grace periods must return `app_server_shutdown_failed`.
+A process that exits during the terminate grace period counts as successfully cleaned up.
+When an operation failure and a shutdown failure both occur, return `app_server_shutdown_failed`.
 
 The connector does not directly read or modify files under `~/.codex`.
 The spawned Codex process can use its normal installed configuration and authentication to serve the read-only App Server request.
@@ -151,6 +154,7 @@ The spawned Codex process can use its normal installed configuration and authent
 ## Response normalization
 
 Require a valid top-level result and a valid `rateLimits` bucket before selecting buckets.
+Validate the approved `rateLimits` bucket fields even when a non-empty `rateLimitsByLimitId` map wins precedence.
 Apply this precedence exactly:
 
 ```plaintext
@@ -193,6 +197,7 @@ The window slot preserves the upstream contract position.
 
 The parser must accept unknown response fields and ignore fields that are outside the normalized model.
 The parser must reject a non-numeric or non-finite `usedPercent` value.
+The pinned `0.150.0` JSON Schema declares `usedPercent` as an integer, so the parser must reject a non-integral value.
 The parser must apply a minimum or maximum bound only when the version-pinned JSON Schema declares that bound.
 The parser must not clamp a valid finite `usedPercent` value.
 The parser must reject a non-null `windowDurationMins` value that is non-positive or non-integral.

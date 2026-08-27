@@ -21,6 +21,7 @@ The client keeps the raw response in memory only until the parser projects appro
 - Do not read or modify `~/.codex` directly.
 - Do not persist or print a raw App Server response, standard error payload, account detail, credential, prompt, source path, repository name, or session identifier.
 - Preserve nullable `limitId`, `windowDurationMins`, and `resetsAt` values.
+- Enforce the pinned schema's integral `usedPercent` type without adding a percentage range bound.
 - Persist all rows from one response with one `observedAt` value in one SQLite transaction.
 - Run the affected package test after each behavior change.
 - Do not add polling, notification handling, retries, daemon support, launchd support, usage aggregation, or Claude table migration.
@@ -102,7 +103,7 @@ git commit -m "docs: amend Codex rate-limit contract spike"
 - Consumes: A decoded `account/rateLimits/read` result, one UTC observation time, and the observed source version.
 - Produces: `CodexRateLimitsSnapshot.parse(Map<String, Object?> result, {required DateTime observedAt, required String sourceVersion})` with `List<AccountQuotaWindowSnapshot> windows`.
 
-- [ ] **Step 1: Add a sanitized response-shape fixture**
+- [x] **Step 1: Add a sanitized response-shape fixture**
 
 Use deterministic identifiers, percentages, and timestamps.
 Keep only `rateLimits`, `rateLimitsByLimitId`, approved bucket fields, approved window fields, and deliberate unknown test fields.
@@ -161,7 +162,7 @@ Keep only `rateLimits`, `rateLimitsByLimitId`, approved bucket fields, approved 
 }
 ```
 
-- [ ] **Step 2: Write failing parser tests**
+- [x] **Step 2: Write failing parser tests**
 
 Use literal expected values that do not call parser helpers.
 
@@ -181,9 +182,9 @@ test('parses every map bucket and preserves nullable window metadata', () {
 });
 ```
 
-Add separate tests for the fallback branch, an empty map fallback, a null fallback `limitId`, nullable window metadata, both selected windows null, a missing required fallback, a map-key mismatch, unknown fields, a non-finite `usedPercent`, a finite value above 100, a non-positive duration, and a weekly duration in `primary`.
+Add separate tests for the fallback branch, an empty map fallback, a null fallback `limitId`, nullable window metadata, both selected windows null, a missing required fallback, an invalid fallback selected behind a valid map, a map-key mismatch, unknown fields, a non-finite or non-integral `usedPercent`, a finite integer above 100, a non-positive duration, and a weekly duration in `primary`.
 
-- [ ] **Step 3: Run the parser tests and verify the RED state**
+- [x] **Step 3: Run the parser tests and verify the RED state**
 
 ```bash
 cd packages/quota_core
@@ -192,7 +193,7 @@ dart test test/codex_rate_limits_snapshot_test.dart
 
 Expected: Compilation fails because `CodexRateLimitsSnapshot` and `AccountQuotaWindowSnapshot` do not exist.
 
-- [ ] **Step 4: Add the provider-neutral account window model**
+- [x] **Step 4: Add the provider-neutral account window model**
 
 ```dart
 enum QuotaWindowSlot { primary, secondary }
@@ -224,7 +225,7 @@ final class AccountQuotaWindowSnapshot {
 }
 ```
 
-- [ ] **Step 5: Implement the minimum response parser**
+- [x] **Step 5: Implement the minimum response parser**
 
 The parser must validate the required fallback bucket before it selects the map branch.
 The parser must reject a non-null map bucket `limitId` that differs from its map key.
@@ -283,7 +284,7 @@ _parseBucket(String bucketKey, Map<String, Object?> bucket, bool isFallback, Dat
   -> Iterable<AccountQuotaWindowSnapshot>
 ```
 
-- [ ] **Step 6: Run the focused tests and the complete package tests**
+- [x] **Step 6: Run the focused tests and the complete package tests**
 
 ```bash
 cd packages/quota_core
@@ -293,7 +294,7 @@ dart test
 
 Expected: All parser tests and all existing Claude tests pass.
 
-- [ ] **Step 7: Commit the parser concern**
+- [x] **Step 7: Commit the parser concern**
 
 ```bash
 git add packages/quota_core/lib packages/quota_core/test
@@ -313,7 +314,7 @@ git commit -m "feat(core): parse Codex rate-limit snapshots"
 - Consumes: `Iterable<AccountQuotaWindowSnapshot>` from one response.
 - Produces: `SqliteAccountQuotaWindowStore.open(String databasePath)`, `saveAll(Iterable<AccountQuotaWindowSnapshot> snapshots)`, and `close()`.
 
-- [ ] **Step 1: Write failing round-trip and rollback tests**
+- [x] **Step 1: Write failing round-trip and rollback tests**
 
 ```dart
 test('round trips nullable account quota fields', () {
@@ -335,7 +336,7 @@ test('round trips nullable account quota fields', () {
 Add a transaction test that passes the same primary-key row twice.
 The second insert must fail and the table must contain zero rows.
 
-- [ ] **Step 2: Run the store tests and verify the RED state**
+- [x] **Step 2: Run the store tests and verify the RED state**
 
 ```bash
 cd apps/connector
@@ -344,7 +345,7 @@ dart test test/sqlite_account_quota_window_store_test.dart
 
 Expected: Compilation fails because `SqliteAccountQuotaWindowStore` does not exist.
 
-- [ ] **Step 3: Implement the account table and transaction**
+- [x] **Step 3: Implement the account table and transaction**
 
 Create the exact table and checks from the spec.
 Use `BEGIN`, one parameterized `INSERT` per row, `COMMIT`, and `ROLLBACK` on every failure path.
@@ -365,7 +366,7 @@ void saveAll(Iterable<AccountQuotaWindowSnapshot> snapshots) {
 }
 ```
 
-- [ ] **Step 4: Run the focused tests and the complete package tests**
+- [x] **Step 4: Run the focused tests and the complete package tests**
 
 ```bash
 cd apps/connector
@@ -375,7 +376,7 @@ dart test
 
 Expected: The round-trip and rollback tests pass, and all existing connector tests pass.
 
-- [ ] **Step 5: Commit the storage concern**
+- [x] **Step 5: Commit the storage concern**
 
 ```bash
 git add apps/connector/lib apps/connector/test/sqlite_account_quota_window_store_test.dart
@@ -430,7 +431,7 @@ final class CodexAppServerTimeouts {
 }
 ```
 
-- [ ] **Step 1: Write the failing handshake and response tests**
+- [x] **Step 1: Write the failing handshake and response tests**
 
 Use a deterministic fake process that returns the version process first and the App Server process second.
 Assert normalized windows and recorded client lines, not the existence of the fake itself.
@@ -447,7 +448,7 @@ expect(result.single.bucketKey, 'codex');
 Add separate tests for version mismatch, malformed JSON, initialize error, read error, premature exit, initialize timeout, read timeout, standard error draining, graceful exit, terminate escalation, and force-kill escalation.
 The version mismatch test must prove that the launcher starts only the version process.
 
-- [ ] **Step 2: Run the client tests and verify the RED state**
+- [x] **Step 2: Run the client tests and verify the RED state**
 
 ```bash
 cd apps/connector
@@ -456,11 +457,13 @@ dart test test/codex_app_server_rate_limits_client_test.dart
 
 Expected: Compilation fails because the client and process interfaces do not exist.
 
-- [ ] **Step 3: Implement version verification and the JSONL handshake**
+- [x] **Step 3: Implement version verification and the JSONL handshake**
 
 Start every standard output and standard error consumer before awaiting process exit.
 Use `StreamIterator<String>` for newline-delimited standard output.
+Decode standard output as strict UTF-8.
 Match response identifiers and ignore notification objects that have no identifier.
+Resolve the production executable once and reuse that exact absolute symlink-resolved path for both `--version` and `app-server`.
 Map malformed protocol data to `app_server_protocol_invalid` and parser failures to `codex_contract_invalid`.
 Obtain `observedAt` from the injected clock after validating the matching read response envelope and immediately before calling the parser.
 Map version, start, initialize, read, protocol, contract, and shutdown failures to the exact category names in the spec.
@@ -477,7 +480,7 @@ codex_contract_invalid
 app_server_shutdown_failed
 ```
 
-- [ ] **Step 4: Implement bounded shutdown escalation**
+- [x] **Step 4: Implement bounded shutdown escalation**
 
 ```plaintext
 close stdin -> wait 2 seconds -> terminate -> wait 2 seconds -> force kill
@@ -485,8 +488,10 @@ close stdin -> wait 2 seconds -> terminate -> wait 2 seconds -> force kill
 
 After force-kill, await the owned process exit before returning.
 Never target a process that the launcher did not return.
+Treat exit during the terminate grace period as successful cleanup.
+Give `app_server_shutdown_failed` precedence when an operation failure and an unclean shutdown occur together.
 
-- [ ] **Step 5: Run the focused tests and the complete package tests**
+- [x] **Step 5: Run the focused tests and the complete package tests**
 
 ```bash
 cd apps/connector
@@ -496,7 +501,7 @@ dart test
 
 Expected: All lifecycle cases pass without a resident fake process, and all existing connector tests pass.
 
-- [ ] **Step 6: Commit the App Server client concern**
+- [x] **Step 6: Commit the App Server client concern**
 
 ```bash
 git add apps/connector/lib/src/codex_app_server_rate_limits_client.dart apps/connector/test/codex_app_server_rate_limits_client_test.dart apps/connector/test/support/fake_codex_process.dart
@@ -518,7 +523,7 @@ git commit -m "feat(connector): read Codex App Server quotas"
 - Consumes: `capture-codex-rate-limits --database <absolute-path>`.
 - Produces: JSON acknowledgement with `accepted`, `provider`, `persistedRows`, and `sourceVersion`, or one stable error category.
 
-- [ ] **Step 1: Write failing command tests**
+- [x] **Step 1: Write failing command tests**
 
 Test an invalid database argument, a successful multi-row capture, a successful zero-row capture, a version mismatch with no database file, a contract failure with no database file, and a SQLite failure.
 
@@ -531,7 +536,7 @@ expect(result.payload, {
 });
 ```
 
-- [ ] **Step 2: Run the command tests and verify the RED state**
+- [x] **Step 2: Run the command tests and verify the RED state**
 
 ```bash
 cd apps/connector
@@ -540,14 +545,14 @@ dart test test/capture_codex_rate_limits_command_test.dart
 
 Expected: Compilation fails because `CaptureCodexRateLimitsCommand` does not exist.
 
-- [ ] **Step 3: Implement the command and CLI routing**
+- [x] **Step 3: Implement the command and CLI routing**
 
 Parse one absolute database path.
 Call the App Server client before opening SQLite.
 Open the account store only after a valid normalized response exists.
 Print no raw response or standard error content.
 
-- [ ] **Step 4: Write and run the process-level CLI test**
+- [x] **Step 4: Write and run the process-level CLI test**
 
 Create a temporary executable named `codex` that implements the version and App Server modes.
 Prepend its directory to `PATH` only for the child CLI test process.
@@ -560,7 +565,7 @@ dart test test/capture_codex_rate_limits_cli_test.dart
 
 Expected: The command exits with code 0 and the database contains the normalized rows.
 
-- [ ] **Step 5: Run the real one-shot capture against `0.150.0`**
+- [x] **Step 5: Run the real one-shot capture against `0.150.0`**
 
 Use a new temporary database path.
 Run `capture-codex-rate-limits` once.
@@ -577,7 +582,7 @@ dart run apps/connector/bin/quota_connector.dart \
 
 Expected: Exit code 0, a privacy-minimal acknowledgement, and no owned `codex app-server` process after exit.
 
-- [ ] **Step 6: Commit the command concern**
+- [x] **Step 6: Commit the command concern**
 
 ```bash
 git add apps/connector/bin/quota_connector.dart apps/connector/lib apps/connector/test
@@ -596,21 +601,21 @@ git commit -m "feat(connector): capture Codex quota windows"
 - Consumes: The completed branch.
 - Produces: Fresh evidence for formatting, analysis, behavior, documentation, privacy, and process cleanup.
 
-- [ ] **Step 1: Format and prove that formatting is stable**
+- [x] **Step 1: Format and prove that formatting is stable**
 
 ```bash
 dart format packages/quota_core/lib packages/quota_core/test apps/connector/bin apps/connector/lib apps/connector/test
 dart format --output=none --set-exit-if-changed packages/quota_core/lib packages/quota_core/test apps/connector/bin apps/connector/lib apps/connector/test
 ```
 
-- [ ] **Step 2: Analyze and test both Dart packages**
+- [x] **Step 2: Analyze and test both Dart packages**
 
 ```bash
 (cd packages/quota_core && dart analyze && dart test)
 (cd apps/connector && dart analyze && dart test)
 ```
 
-- [ ] **Step 3: Verify unaffected Node behavior and repository text**
+- [x] **Step 3: Verify unaffected Node behavior and repository text**
 
 ```bash
 node --check apps/connector/bin/claude_statusline_passthrough.cjs
@@ -619,7 +624,7 @@ git ls-files -z | xargs -0 cspell --no-gitignore
 git diff --check
 ```
 
-- [ ] **Step 4: Verify privacy and Git scope**
+- [x] **Step 4: Verify privacy and Git scope**
 
 ```bash
 git status --short
@@ -629,7 +634,7 @@ git diff main...HEAD --name-only
 
 Expected: The diff contains only the schema evidence, amended spec and plan, Codex account quota implementation, tests, and explicit exports.
 
-- [ ] **Step 5: Verify the exact branch head without pushing**
+- [x] **Step 5: Verify the exact branch head without pushing**
 
 ```bash
 git log -1 --format='%h %s'
