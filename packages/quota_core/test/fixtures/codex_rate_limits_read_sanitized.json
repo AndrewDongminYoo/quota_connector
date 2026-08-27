@@ -1,0 +1,51 @@
+{
+  "rateLimits": {
+    "limitId": "codex",
+    "limitName": null,
+    "primary": {
+      "usedPercent": 12,
+      "windowDurationMins": 15,
+      "resetsAt": 1787792400
+    },
+    "secondary": null
+  },
+  "rateLimitsByLimitId": {
+    "codex": {
+      "limitId": "codex",
+      "limitName": "Codex",
+      "primary": {
+        "usedPercent": 12,
+        "windowDurationMins": 15,
+        "resetsAt": 1787792400,
+        "futureWindowField": true
+      },
+      "secondary": {
+        "usedPercent": 34,
+        "windowDurationMins": 60,
+        "resetsAt": 1787796000
+      },
+      "futureBucketField": true
+    },
+    "codex_other": {
+      "limitId": "codex_other",
+      "limitName": null,
+      "primary": {
+        "usedPercent": 101,
+        "windowDurationMins": 10080,
+        "resetsAt": 1788397200
+      },
+      "secondary": null
+    },
+    "codex_third": {
+      "limitId": "codex_third",
+      "limitName": "Codex Third",
+      "primary": {
+        "usedPercent": 4,
+        "windowDurationMins": 300,
+        "resetsAt": 1787799600
+      },
+      "secondary": null
+    }
+  },
+  "futureResponseField": true
+}
