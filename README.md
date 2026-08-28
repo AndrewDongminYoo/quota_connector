@@ -51,6 +51,24 @@ Activation changes only `statusLine.command` in `$HOME/.claude/settings.json`:
 }
 ```
 
+## Inspect the latest observations
+
+The user-local PATH entry reads the latest stored Claude row and the complete latest Codex observation without modifying the SQLite database:
+
+```sh
+quota_connector inspect-latest --json
+```
+
+Use an explicit absolute database path when inspecting another connector database:
+
+```sh
+quota_connector inspect-latest --json --database /absolute/path/to/quota.sqlite3
+```
+
+A provider value is `null` when that provider has no stored rows.
+When a Claude row exists without quota windows, the command preserves its observation time and returns `fiveHour: null` and `sevenDay: null` instead of falling back to an older row.
+The JSON does not expose the Claude session HMAC or the selected database path.
+
 Rollback restores the original renderer command without deleting the installed bundle, adapter, or SQLite state:
 
 ```json
