@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:quota_connector/src/capture_codex_rate_limits_command.dart';
 import 'package:quota_connector/src/ingest_claude_statusline_command.dart';
+import 'package:quota_connector/src/inspect_latest_command.dart';
 
 Future<void> main(List<String> arguments) async {
   if (arguments.isNotEmpty && arguments.first == 'ingest-claude-statusline') {
@@ -19,6 +20,13 @@ Future<void> main(List<String> arguments) async {
     final result = await CaptureCodexRateLimitsCommand().run(
       arguments.skip(1).toList(),
     );
+    stdout.writeln(jsonEncode(result.payload));
+    exitCode = result.exitCode;
+    return;
+  }
+
+  if (arguments.isNotEmpty && arguments.first == 'inspect-latest') {
+    final result = const InspectLatestCommand().run(arguments.skip(1).toList());
     stdout.writeln(jsonEncode(result.payload));
     exitCode = result.exitCode;
     return;
