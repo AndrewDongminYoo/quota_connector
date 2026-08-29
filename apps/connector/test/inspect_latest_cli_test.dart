@@ -203,6 +203,150 @@ void main() {
     });
   });
 
+  test(
+    'reports a degraded Codex fallback capture with its safe status',
+    () async {
+      final databasePath = '${temporaryDirectory.path}/degraded.sqlite';
+      final database = sqlite3.open(databasePath);
+      _createCodexSchema(database);
+      _createCodexCaptureSchema(database);
+      database.execute(
+        '''
+        INSERT INTO account_quota_capture_attempts (
+          provider,
+          observed_at_ms,
+          source_version,
+          status,
+          error_category
+        ) VALUES (?, ?, ?, ?, ?)
+      ''',
+        [
+          'codex',
+          DateTime.parse('2026-08-28T04:05:06Z').millisecondsSinceEpoch,
+          '0.150.1',
+          'degraded',
+          'codex_multi_bucket_contract_invalid',
+        ],
+      );
+      database.execute(
+        '''
+        INSERT INTO account_quota_window_snapshots (
+          provider,
+          observed_at_ms,
+          source_version,
+          bucket_key,
+          limit_id,
+          limit_name,
+          window_slot,
+          used_percent,
+          window_duration_mins,
+          resets_at_ms
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ''',
+        [
+          'codex',
+          DateTime.parse('2026-08-28T04:05:06Z').millisecondsSinceEpoch,
+          '0.150.1',
+          'codex',
+          'codex',
+          null,
+          'primary',
+          32.0,
+          15,
+          DateTime.parse('2026-08-28T04:20:00Z').millisecondsSinceEpoch,
+        ],
+      );
+      database.close();
+
+      final result = await _runCli([
+        'inspect-latest',
+        '--json',
+        '--database',
+        databasePath,
+      ]);
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(jsonDecode(result.stdout), {
+        'accepted': true,
+        'providers': {
+          'claude': null,
+          'codex': {
+            'observedAt': '2026-08-28T04:05:06.000Z',
+            'capture': {
+              'status': 'degraded',
+              'sourceVersion': '0.150.1',
+              'error': 'codex_multi_bucket_contract_invalid',
+            },
+            'windows': [
+              {
+                'sourceVersion': '0.150.1',
+                'bucketKey': 'codex',
+                'limitId': 'codex',
+                'limitName': null,
+                'windowSlot': 'primary',
+                'usedPercent': 32.0,
+                'windowDurationMins': 15,
+                'resetsAt': '2026-08-28T04:20:00.000Z',
+              },
+            ],
+          },
+        },
+      });
+    },
+  );
+
+  test(
+    'reports a failed Codex capture without inferred quota windows',
+    () async {
+      final databasePath = '${temporaryDirectory.path}/failed.sqlite';
+      final database = sqlite3.open(databasePath);
+      _createCodexCaptureSchema(database);
+      database.execute(
+        '''
+        INSERT INTO account_quota_capture_attempts (
+          provider,
+          observed_at_ms,
+          source_version,
+          status,
+          error_category
+        ) VALUES (?, ?, ?, ?, ?)
+      ''',
+        [
+          'codex',
+          DateTime.parse('2026-08-28T05:06:07Z').millisecondsSinceEpoch,
+          '0.150.1',
+          'failed',
+          'codex_contract_invalid',
+        ],
+      );
+      database.close();
+
+      final result = await _runCli([
+        'inspect-latest',
+        '--json',
+        '--database',
+        databasePath,
+      ]);
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(jsonDecode(result.stdout), {
+        'accepted': true,
+        'providers': {
+          'claude': null,
+          'codex': {
+            'observedAt': '2026-08-28T05:06:07.000Z',
+            'capture': {
+              'status': 'failed',
+              'sourceVersion': '0.150.1',
+              'error': 'codex_contract_invalid',
+            },
+            'windows': null,
+          },
+        },
+      });
+    },
+  );
+
   test('returns a Claude observation when the Codex table is absent', () async {
     final databasePath = '${temporaryDirectory.path}/claude-only.sqlite';
     final database = sqlite3.open(databasePath);
@@ -429,6 +573,19 @@ void _createCodexSchema(Database database) {
       window_duration_mins INTEGER,
       resets_at_ms INTEGER,
       PRIMARY KEY (provider, observed_at_ms, bucket_key, window_slot)
+    )
+  ''');
+}
+
+void _createCodexCaptureSchema(Database database) {
+  database.execute('''
+    CREATE TABLE account_quota_capture_attempts (
+      provider TEXT NOT NULL,
+      observed_at_ms INTEGER NOT NULL,
+      source_version TEXT,
+      status TEXT NOT NULL,
+      error_category TEXT,
+      PRIMARY KEY (provider, observed_at_ms)
     )
   ''');
 }

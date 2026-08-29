@@ -25,6 +25,8 @@ void main() {
   test('parses every map bucket and preserves slots, durations, and unknown fields', () {
     final snapshot = parse(fixtureResult());
 
+    expect(snapshot.captureStatus, CodexRateLimitsCaptureStatus.complete);
+    expect(snapshot.errorCategory, isNull);
     expect(snapshot.windows, hasLength(4));
     expect(
       snapshot.windows
@@ -104,11 +106,37 @@ void main() {
       },
     });
 
+    expect(snapshot.captureStatus, CodexRateLimitsCaptureStatus.complete);
+    expect(snapshot.errorCategory, isNull);
     expect(snapshot.windows, hasLength(1));
     final window = snapshot.windows.single;
     expect(window.bucketKey, 'fallback_bucket');
     expect(window.limitId, 'fallback_bucket');
     expect(window.windowSlot, QuotaWindowSlot.secondary);
+  });
+
+  test('uses a valid fallback bucket when the multi-bucket map is invalid', () {
+    final snapshot = parse({
+      'rateLimits': {
+        'limitId': 'codex',
+        'limitName': 'Codex',
+        'primary': {
+          'usedPercent': 32,
+          'windowDurationMins': 15,
+          'resetsAt': 1787792400,
+        },
+        'secondary': null,
+      },
+      'rateLimitsByLimitId': {'codex': 'incompatible'},
+    });
+
+    expect(snapshot.captureStatus, CodexRateLimitsCaptureStatus.degraded);
+    expect(snapshot.errorCategory, 'codex_multi_bucket_contract_invalid');
+    expect(snapshot.windows, hasLength(1));
+    final window = snapshot.windows.single;
+    expect(window.bucketKey, 'codex');
+    expect(window.usedPercent, 32);
+    expect(window.windowSlot, QuotaWindowSlot.primary);
   });
 
   test('returns zero rows only when every selected window is null', () {

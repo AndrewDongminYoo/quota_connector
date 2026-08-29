@@ -7,12 +7,24 @@ final class SqliteLatestQuotaReader {
     final database = sqlite3.open(databasePath, mode: OpenMode.readOnly);
     try {
       database.execute('PRAGMA busy_timeout = 100');
+      final hasCodexSnapshots = _tableExists(
+        database,
+        'account_quota_window_snapshots',
+      );
+      final hasCodexCaptureAttempts = _tableExists(
+        database,
+        'account_quota_capture_attempts',
+      );
       return {
         'claude': _tableExists(database, 'quota_snapshots')
             ? _readClaude(database)
             : null,
-        'codex': _tableExists(database, 'account_quota_window_snapshots')
-            ? _readCodex(database)
+        'codex': hasCodexSnapshots || hasCodexCaptureAttempts
+            ? _readCodex(
+                database,
+                hasSnapshotTable: hasCodexSnapshots,
+                hasCaptureAttemptTable: hasCodexCaptureAttempts,
+              )
             : null,
       };
     } finally {
@@ -66,10 +78,70 @@ Map<String, Object?>? _readClaude(Database database) {
   };
 }
 
-Map<String, Object?>? _readCodex(Database database) {
+Map<String, Object?>? _readCodex(
+  Database database, {
+  required bool hasSnapshotTable,
+  required bool hasCaptureAttemptTable,
+}) {
+  if (hasCaptureAttemptTable) {
+    final captureRows = database.select('''
+      SELECT observed_at_ms, source_version, status, error_category
+      FROM account_quota_capture_attempts
+      WHERE provider = 'codex'
+      ORDER BY observed_at_ms DESC
+      LIMIT 1
+    ''');
+    if (captureRows.isNotEmpty) {
+      final capture = captureRows.single;
+      final observedAtMs = _requiredInt(capture['observed_at_ms']);
+      final status = _requiredCodexCaptureStatus(capture['status']);
+      final error = _nullableString(capture['error_category']);
+      if ((status == 'complete') != (error == null)) {
+        throw const FormatException('Stored capture status is inconsistent.');
+      }
+      return {
+        'observedAt': _requiredTimestamp(observedAtMs),
+        'capture': {
+          'status': status,
+          'sourceVersion': _nullableString(capture['source_version']),
+          'error': error,
+        },
+        'windows': status == 'failed'
+            ? null
+            : hasSnapshotTable
+            ? _readCodexWindows(database, observedAtMs)
+            : <Map<String, Object?>>[],
+      };
+    }
+  }
+
+  if (!hasSnapshotTable) {
+    return null;
+  }
+
   final rows = database.select('''
+    SELECT max(observed_at_ms) AS observed_at_ms
+    FROM account_quota_window_snapshots
+    WHERE provider = 'codex'
+  ''');
+  final latestObservedAtMs = rows.single['observed_at_ms'];
+  if (latestObservedAtMs == null) {
+    return null;
+  }
+
+  return {
+    'observedAt': _requiredTimestamp(latestObservedAtMs),
+    'windows': _readCodexWindows(database, latestObservedAtMs),
+  };
+}
+
+List<Map<String, Object?>> _readCodexWindows(
+  Database database,
+  int observedAtMs,
+) {
+  final rows = database.select(
+    '''
     SELECT
-      observed_at_ms,
       source_version,
       bucket_key,
       limit_id,
@@ -79,12 +151,7 @@ Map<String, Object?>? _readCodex(Database database) {
       window_duration_mins,
       resets_at_ms
     FROM account_quota_window_snapshots
-    WHERE provider = 'codex'
-      AND observed_at_ms = (
-        SELECT max(observed_at_ms)
-        FROM account_quota_window_snapshots
-        WHERE provider = 'codex'
-      )
+    WHERE provider = 'codex' AND observed_at_ms = ?
     ORDER BY
       bucket_key COLLATE BINARY,
       CASE window_slot
@@ -93,27 +160,22 @@ Map<String, Object?>? _readCodex(Database database) {
         ELSE 2
       END,
       window_slot COLLATE BINARY
-  ''');
-  if (rows.isEmpty) {
-    return null;
-  }
-
-  return {
-    'observedAt': _requiredTimestamp(rows.first['observed_at_ms']),
-    'windows': [
-      for (final row in rows)
-        {
-          'sourceVersion': _nullableString(row['source_version']),
-          'bucketKey': _requiredString(row['bucket_key']),
-          'limitId': _nullableString(row['limit_id']),
-          'limitName': _nullableString(row['limit_name']),
-          'windowSlot': _requiredString(row['window_slot']),
-          'usedPercent': _requiredDouble(row['used_percent']),
-          'windowDurationMins': _nullableInt(row['window_duration_mins']),
-          'resetsAt': _nullableTimestamp(row['resets_at_ms']),
-        },
-    ],
-  };
+  ''',
+    [observedAtMs],
+  );
+  return [
+    for (final row in rows)
+      {
+        'sourceVersion': _nullableString(row['source_version']),
+        'bucketKey': _requiredString(row['bucket_key']),
+        'limitId': _nullableString(row['limit_id']),
+        'limitName': _nullableString(row['limit_name']),
+        'windowSlot': _requiredString(row['window_slot']),
+        'usedPercent': _requiredDouble(row['used_percent']),
+        'windowDurationMins': _nullableInt(row['window_duration_mins']),
+        'resetsAt': _nullableTimestamp(row['resets_at_ms']),
+      },
+  ];
 }
 
 Map<String, Object?>? _claudeWindow(Object? usedPercent, Object? resetsAtMs) {
@@ -178,4 +240,12 @@ double _requiredDouble(Object? value) {
     return value.toDouble();
   }
   throw const FormatException('Expected a stored finite number.');
+}
+
+String _requiredCodexCaptureStatus(Object? value) {
+  final status = _requiredString(value);
+  if (!const {'complete', 'degraded', 'failed'}.contains(status)) {
+    throw const FormatException('Stored capture status is invalid.');
+  }
+  return status;
 }

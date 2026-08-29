@@ -42,12 +42,85 @@ final class SqliteAccountQuotaWindowStore {
         )
       )
     ''');
+    database.execute('''
+      CREATE TABLE IF NOT EXISTS account_quota_capture_attempts (
+        provider TEXT NOT NULL,
+        observed_at_ms INTEGER NOT NULL,
+        source_version TEXT,
+        status TEXT NOT NULL
+          CHECK (status IN ('complete', 'degraded', 'failed')),
+        error_category TEXT,
+
+        PRIMARY KEY (provider, observed_at_ms),
+
+        CHECK (
+          (status = 'complete' AND error_category IS NULL)
+          OR (status IN ('degraded', 'failed') AND error_category IS NOT NULL)
+        )
+      )
+    ''');
     return SqliteAccountQuotaWindowStore._(database);
   }
 
-  void saveAll(Iterable<AccountQuotaWindowSnapshot> snapshots) {
+  void saveSnapshot(CodexRateLimitsSnapshot snapshot) {
+    _save(
+      observedAt: snapshot.observedAt,
+      sourceVersion: snapshot.sourceVersion,
+      status: snapshot.captureStatus,
+      errorCategory: snapshot.errorCategory,
+      snapshots: snapshot.windows,
+    );
+  }
+
+  void saveFailure({
+    required DateTime observedAt,
+    required String? sourceVersion,
+    required String errorCategory,
+  }) {
+    _save(
+      observedAt: observedAt,
+      sourceVersion: sourceVersion,
+      status: CodexRateLimitsCaptureStatus.failed,
+      errorCategory: errorCategory,
+      snapshots: const [],
+    );
+  }
+
+  void _save({
+    required DateTime observedAt,
+    required String? sourceVersion,
+    required CodexRateLimitsCaptureStatus status,
+    required String? errorCategory,
+    required Iterable<AccountQuotaWindowSnapshot> snapshots,
+  }) {
+    if ((status == CodexRateLimitsCaptureStatus.complete) !=
+        (errorCategory == null)) {
+      throw ArgumentError.value(
+        errorCategory,
+        'errorCategory',
+        'must be null only for complete captures',
+      );
+    }
     _database.execute('BEGIN');
     try {
+      _database.execute(
+        '''
+          INSERT INTO account_quota_capture_attempts (
+            provider,
+            observed_at_ms,
+            source_version,
+            status,
+            error_category
+          ) VALUES (?, ?, ?, ?, ?)
+        ''',
+        [
+          'codex',
+          observedAt.toUtc().millisecondsSinceEpoch,
+          sourceVersion,
+          status.name,
+          errorCategory,
+        ],
+      );
       for (final snapshot in snapshots) {
         _database.execute(
           '''

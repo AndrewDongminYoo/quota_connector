@@ -22,10 +22,7 @@ void main() {
 
   test('persists one normalized response and reports its row count', () async {
     final command = CaptureCodexRateLimitsCommand(
-      readRateLimits: () async => [
-        _snapshot('codex', QuotaWindowSlot.primary),
-        _snapshot('codex', QuotaWindowSlot.secondary),
-      ],
+      readRateLimits: () async => _completeSnapshot(),
     );
 
     final result = await command.run(['--database', databasePath]);
@@ -36,6 +33,7 @@ void main() {
       'provider': 'codex',
       'persistedRows': 2,
       'sourceVersion': '0.150.0',
+      'captureStatus': 'complete',
     });
 
     final database = sqlite3.open(databasePath);
@@ -57,7 +55,7 @@ void main() {
 
   test('reports a successful zero-row snapshot', () async {
     final command = CaptureCodexRateLimitsCommand(
-      readRateLimits: () async => const [],
+      readRateLimits: () async => _emptySnapshot(),
     );
 
     final result = await command.run(['--database', databasePath]);
@@ -68,6 +66,7 @@ void main() {
       'provider': 'codex',
       'persistedRows': 0,
       'sourceVersion': '0.150.0',
+      'captureStatus': 'complete',
     });
 
     final database = sqlite3.open(databasePath);
@@ -84,7 +83,7 @@ void main() {
     final command = CaptureCodexRateLimitsCommand(
       readRateLimits: () async {
         readCalled = true;
-        return const [];
+        return _emptySnapshot();
       },
     );
 
@@ -95,28 +94,15 @@ void main() {
     expect(readCalled, isFalse);
   });
 
-  test('does not create a database after a version mismatch', () async {
+  test('records a failed capture without quota rows', () async {
     final command = CaptureCodexRateLimitsCommand(
       readRateLimits: () async {
-        throw const CodexCaptureFailure('codex_version_mismatch');
+        throw const CodexCaptureFailure(
+          'codex_contract_invalid',
+          sourceVersion: '0.150.1',
+        );
       },
-    );
-
-    final result = await command.run(['--database', databasePath]);
-
-    expect(result.exitCode, 1);
-    expect(result.payload, {
-      'accepted': false,
-      'error': 'codex_version_mismatch',
-    });
-    expect(File(databasePath).existsSync(), isFalse);
-  });
-
-  test('does not create a database after a contract failure', () async {
-    final command = CaptureCodexRateLimitsCommand(
-      readRateLimits: () async {
-        throw const CodexCaptureFailure('codex_contract_invalid');
-      },
+      clock: () => DateTime.parse('2026-08-27T01:00:00Z'),
     );
 
     final result = await command.run(['--database', databasePath]);
@@ -126,12 +112,28 @@ void main() {
       'accepted': false,
       'error': 'codex_contract_invalid',
     });
-    expect(File(databasePath).existsSync(), isFalse);
+    expect(File(databasePath).existsSync(), isTrue);
+
+    final database = sqlite3.open(databasePath);
+    addTearDown(database.close);
+    final attempt = database.select('''
+      SELECT observed_at_ms, source_version, status, error_category
+      FROM account_quota_capture_attempts
+    ''').single;
+    expect(attempt['observed_at_ms'], 1787792400000);
+    expect(attempt['source_version'], '0.150.1');
+    expect(attempt['status'], 'failed');
+    expect(attempt['error_category'], 'codex_contract_invalid');
+    final snapshotCount = database.select('''
+      SELECT count(*) AS count
+      FROM account_quota_window_snapshots
+    ''').single['count'];
+    expect(snapshotCount, 0);
   });
 
   test('reports persistence failure without exposing SQLite text', () async {
     final command = CaptureCodexRateLimitsCommand(
-      readRateLimits: () async => [_snapshot('codex', QuotaWindowSlot.primary)],
+      readRateLimits: () async => _completeSnapshot(),
     );
 
     final result = await command.run(['--database', '/dev/null']);
@@ -141,19 +143,50 @@ void main() {
   });
 }
 
-AccountQuotaWindowSnapshot _snapshot(
-  String bucketKey,
-  QuotaWindowSlot windowSlot,
-) {
-  return AccountQuotaWindowSnapshot(
-    provider: 'codex',
-    bucketKey: bucketKey,
-    limitId: bucketKey,
-    windowSlot: windowSlot,
-    usedPercent: 12,
+CodexRateLimitsSnapshot _completeSnapshot() {
+  return CodexRateLimitsSnapshot.parse(
+    {
+      'rateLimits': {
+        'limitId': 'codex',
+        'primary': {
+          'usedPercent': 12,
+          'windowDurationMins': 300,
+          'resetsAt': null,
+        },
+        'secondary': {
+          'usedPercent': 12,
+          'windowDurationMins': 300,
+          'resetsAt': null,
+        },
+      },
+      'rateLimitsByLimitId': {
+        'codex': {
+          'limitId': 'codex',
+          'primary': {
+            'usedPercent': 12,
+            'windowDurationMins': 300,
+            'resetsAt': null,
+          },
+          'secondary': {
+            'usedPercent': 12,
+            'windowDurationMins': 300,
+            'resetsAt': null,
+          },
+        },
+      },
+    },
     observedAt: DateTime.parse('2026-08-27T00:00:00Z'),
-    windowDurationMins: 300,
-    resetsAt: null,
+    sourceVersion: '0.150.0',
+  );
+}
+
+CodexRateLimitsSnapshot _emptySnapshot() {
+  return CodexRateLimitsSnapshot.parse(
+    {
+      'rateLimits': {'limitId': 'codex', 'primary': null, 'secondary': null},
+      'rateLimitsByLimitId': <String, Object?>{},
+    },
+    observedAt: DateTime.parse('2026-08-27T00:00:00Z'),
     sourceVersion: '0.150.0',
   );
 }

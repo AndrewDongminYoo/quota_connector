@@ -1,7 +1,15 @@
 import 'account_quota_window_snapshot.dart';
 
+enum CodexRateLimitsCaptureStatus { complete, degraded, failed }
+
 final class CodexRateLimitsSnapshot {
-  const CodexRateLimitsSnapshot._(this.windows);
+  const CodexRateLimitsSnapshot._({
+    required this.windows,
+    required this.observedAt,
+    required this.sourceVersion,
+    required this.captureStatus,
+    this.errorCategory,
+  });
 
   factory CodexRateLimitsSnapshot.parse(
     Map<String, Object?> result, {
@@ -21,32 +29,60 @@ final class CodexRateLimitsSnapshot {
       observedAt: normalizedObservedAt,
       sourceVersion: sourceVersion,
     ).toList(growable: false);
-    final bucketMap = _optionalBucketMap(
-      result['rateLimitsByLimitId'],
-      'rateLimitsByLimitId',
-    );
-    final windows = <AccountQuotaWindowSnapshot>[];
-
-    if (bucketMap != null && bucketMap.isNotEmpty) {
-      for (final entry in bucketMap.entries) {
-        windows.addAll(
-          _parseBucket(
-            bucketKey: entry.key,
-            bucket: entry.value,
-            isMapEntry: true,
-            observedAt: normalizedObservedAt,
-            sourceVersion: sourceVersion,
-          ),
+    try {
+      final bucketMap = _optionalBucketMap(
+        result['rateLimitsByLimitId'],
+        'rateLimitsByLimitId',
+      );
+      if (bucketMap != null && bucketMap.isNotEmpty) {
+        final windows = <AccountQuotaWindowSnapshot>[];
+        for (final entry in bucketMap.entries) {
+          windows.addAll(
+            _parseBucket(
+              bucketKey: entry.key,
+              bucket: entry.value,
+              isMapEntry: true,
+              observedAt: normalizedObservedAt,
+              sourceVersion: sourceVersion,
+            ),
+          );
+        }
+        return CodexRateLimitsSnapshot._(
+          windows: List.unmodifiable(windows),
+          observedAt: normalizedObservedAt,
+          sourceVersion: sourceVersion,
+          captureStatus: CodexRateLimitsCaptureStatus.complete,
         );
       }
-    } else {
-      windows.addAll(fallbackWindows);
+    } on _MapContractMismatch {
+      rethrow;
+    } on FormatException {
+      return CodexRateLimitsSnapshot._(
+        windows: List.unmodifiable(fallbackWindows),
+        observedAt: normalizedObservedAt,
+        sourceVersion: sourceVersion,
+        captureStatus: CodexRateLimitsCaptureStatus.degraded,
+        errorCategory: 'codex_multi_bucket_contract_invalid',
+      );
     }
 
-    return CodexRateLimitsSnapshot._(List.unmodifiable(windows));
+    return CodexRateLimitsSnapshot._(
+      windows: List.unmodifiable(fallbackWindows),
+      observedAt: normalizedObservedAt,
+      sourceVersion: sourceVersion,
+      captureStatus: CodexRateLimitsCaptureStatus.complete,
+    );
   }
 
   final List<AccountQuotaWindowSnapshot> windows;
+  final DateTime observedAt;
+  final String sourceVersion;
+  final CodexRateLimitsCaptureStatus captureStatus;
+  final String? errorCategory;
+}
+
+final class _MapContractMismatch extends FormatException {
+  const _MapContractMismatch(String message) : super(message);
 }
 
 Map<String, Map<String, Object?>>? _optionalBucketMap(
@@ -82,7 +118,7 @@ Iterable<AccountQuotaWindowSnapshot> _parseBucket({
 }) sync* {
   final limitId = _optionalString(bucket['limitId'], '$bucketKey.limitId');
   if (isMapEntry && limitId != null && limitId != bucketKey) {
-    throw FormatException('$bucketKey.limitId must match its map key');
+    throw _MapContractMismatch('$bucketKey.limitId must match its map key');
   }
   final limitName = _optionalString(
     bucket['limitName'],

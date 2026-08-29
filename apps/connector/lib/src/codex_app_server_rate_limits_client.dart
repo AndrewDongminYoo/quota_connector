@@ -4,8 +4,6 @@ import 'dart:io';
 
 import 'package:quota_core/quota_core.dart';
 
-const _sourceVersion = '0.150.0';
-
 typedef CodexExecutableResolver = String Function(String executable);
 
 abstract interface class CodexProcessLauncher {
@@ -53,9 +51,16 @@ final class CodexAppServerTimeouts {
 }
 
 final class CodexCaptureFailure implements Exception {
-  const CodexCaptureFailure(this.category);
+  const CodexCaptureFailure(this.category, {this.sourceVersion});
 
   final String category;
+  final String? sourceVersion;
+
+  CodexCaptureFailure withSourceVersion(String sourceVersion) {
+    return this.sourceVersion == null
+        ? CodexCaptureFailure(category, sourceVersion: sourceVersion)
+        : this;
+  }
 
   @override
   String toString() => category;
@@ -78,29 +83,35 @@ final class CodexAppServerRateLimitsClient {
   final DateTime Function() _clock;
   final CodexAppServerTimeouts timeouts;
 
-  Future<List<AccountQuotaWindowSnapshot>> read() async {
+  Future<CodexRateLimitsSnapshot> read() async {
     final String resolvedExecutable;
     try {
       resolvedExecutable = _executableResolver(executable);
     } on FileSystemException {
       throw const CodexCaptureFailure('codex_not_found');
     }
-    await _verifyVersion(resolvedExecutable);
+    final sourceVersion = await _verifyVersion(resolvedExecutable);
 
     final CodexProcessHandle process;
     try {
       process = await _launcher.start(resolvedExecutable, const ['app-server']);
     } on ProcessException {
-      throw const CodexCaptureFailure('app_server_start_failed');
+      throw CodexCaptureFailure(
+        'app_server_start_failed',
+        sourceVersion: sourceVersion,
+      );
     } on FileSystemException {
-      throw const CodexCaptureFailure('app_server_start_failed');
+      throw CodexCaptureFailure(
+        'app_server_start_failed',
+        sourceVersion: sourceVersion,
+      );
     }
 
     final standardErrorDrain = process.stderr.drain<void>();
     final lineReader = _JsonLineReader(process.stdout);
     final messages = StreamIterator<Map<String, Object?>>(lineReader.messages);
 
-    List<AccountQuotaWindowSnapshot>? windows;
+    CodexRateLimitsSnapshot? snapshot;
     CodexCaptureFailure? operationFailure;
     try {
       _write(process, {
@@ -138,16 +149,16 @@ final class CodexAppServerRateLimitsClient {
       final resultMap = _resultMap(result);
       final observedAt = _clock().toUtc();
       try {
-        windows = CodexRateLimitsSnapshot.parse(
+        snapshot = CodexRateLimitsSnapshot.parse(
           resultMap,
           observedAt: observedAt,
-          sourceVersion: _sourceVersion,
-        ).windows;
+          sourceVersion: sourceVersion,
+        );
       } on FormatException {
         throw const CodexCaptureFailure('codex_contract_invalid');
       }
     } on CodexCaptureFailure catch (failure) {
-      operationFailure = failure;
+      operationFailure = failure.withSourceVersion(sourceVersion);
     } on Object {
       operationFailure = const CodexCaptureFailure(
         'app_server_protocol_invalid',
@@ -160,15 +171,18 @@ final class CodexAppServerRateLimitsClient {
     await _drainBounded(standardErrorDrain, timeouts.terminateGrace);
 
     if (!shutdownSucceeded) {
-      throw const CodexCaptureFailure('app_server_shutdown_failed');
+      throw CodexCaptureFailure(
+        'app_server_shutdown_failed',
+        sourceVersion: sourceVersion,
+      );
     }
     if (operationFailure != null) {
       throw operationFailure;
     }
-    return windows!;
+    return snapshot!;
   }
 
-  Future<void> _verifyVersion(String resolvedExecutable) async {
+  Future<String> _verifyVersion(String resolvedExecutable) async {
     final CodexProcessHandle process;
     try {
       process = await _launcher.start(resolvedExecutable, const ['--version']);
@@ -201,9 +215,7 @@ final class CodexAppServerRateLimitsClient {
       if (match == null) {
         throw const CodexCaptureFailure('codex_version_failed');
       }
-      if (match.group(1) != _sourceVersion) {
-        throw const CodexCaptureFailure('codex_version_mismatch');
-      }
+      return match.group(1)!;
     } on TimeoutException {
       await _stopTimedOutProcess(process);
       await _drainBounded(standardOutput, timeouts.terminateGrace);

@@ -34,13 +34,18 @@ void main() {
         timeouts: fastTimeouts,
       );
 
-      final windows = await client.read();
+      final snapshot = await client.read();
 
-      expect(windows, hasLength(1));
-      expect(windows.single.bucketKey, 'codex');
-      expect(windows.single.limitId, 'codex');
-      expect(windows.single.observedAt, DateTime.parse('2026-08-27T00:00:00Z'));
-      expect(windows.single.sourceVersion, '0.150.0');
+      expect(snapshot.windows, hasLength(1));
+      expect(snapshot.captureStatus, CodexRateLimitsCaptureStatus.complete);
+      expect(snapshot.sourceVersion, '0.150.0');
+      expect(snapshot.windows.single.bucketKey, 'codex');
+      expect(snapshot.windows.single.limitId, 'codex');
+      expect(
+        snapshot.windows.single.observedAt,
+        DateTime.parse('2026-08-27T00:00:00Z'),
+      );
+      expect(snapshot.windows.single.sourceVersion, '0.150.0');
       expect(clockCalls, 1);
       expect(
         launcher.starts
@@ -99,16 +104,22 @@ void main() {
     },
   );
 
-  test('stops before App Server start when the version mismatches', () async {
-    final version = FakeCodexProcessHandle.version('codex-cli 0.150.1');
-    final launcher = FakeCodexProcessLauncher([version]);
-    final client = _client(launcher);
+  test(
+    'records a newer installed version after structural validation',
+    () async {
+      final version = FakeCodexProcessHandle.version('codex-cli 0.150.1');
+      final appServer = _respondingAppServer(_validResult());
+      final launcher = FakeCodexProcessLauncher([version, appServer]);
+      final client = _client(launcher);
 
-    await _expectFailure(client.read(), 'codex_version_mismatch');
+      final snapshot = await client.read();
 
-    expect(launcher.starts, hasLength(1));
-    expect(launcher.starts.single.arguments, ['--version']);
-  });
+      expect(snapshot.sourceVersion, '0.150.1');
+      expect(snapshot.windows.single.sourceVersion, '0.150.1');
+      expect(launcher.starts, hasLength(2));
+      expect(launcher.starts.last.arguments, ['app-server']);
+    },
+  );
 
   test(
     'reports a missing Codex executable without exposing process text',
@@ -301,9 +312,9 @@ void main() {
       );
       final client = _clientWithAppServer(appServer);
 
-      final windows = await client.read();
+      final snapshot = await client.read();
 
-      expect(windows, hasLength(1));
+      expect(snapshot.windows, hasLength(1));
       expect(appServer.terminated, isTrue);
       expect(appServer.forceKilled, isFalse);
       expect(appServer.hasExited, isTrue);
@@ -434,7 +445,7 @@ Map<String, Object?> _validResult() {
 }
 
 Future<void> _expectFailure(
-  Future<List<AccountQuotaWindowSnapshot>> future,
+  Future<CodexRateLimitsSnapshot> future,
   String category,
 ) async {
   final failure = await _captureFailure(future);
@@ -442,7 +453,7 @@ Future<void> _expectFailure(
 }
 
 Future<CodexCaptureFailure> _captureFailure(
-  Future<List<AccountQuotaWindowSnapshot>> future,
+  Future<CodexRateLimitsSnapshot> future,
 ) async {
   try {
     await future;

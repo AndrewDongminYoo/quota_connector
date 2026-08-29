@@ -35,6 +35,7 @@ void main() {
       'provider': 'codex',
       'persistedRows': 2,
       'sourceVersion': '0.150.0',
+      'captureStatus': 'complete',
     });
     expect(result.stderr, isNot(contains('private fake stderr')));
 
@@ -62,32 +63,150 @@ void main() {
     expect(rows.last['resets_at_ms'], isNull);
   });
 
+  test('records a complete capture attempt with its quota windows', () async {
+    final fakeBin = Directory('${temporaryDirectory.path}/bin');
+    await fakeBin.create();
+    await _writeFakeCodex(fakeBin, version: '0.150.0', result: _validResult());
+    final databasePath = '${temporaryDirectory.path}/quota.sqlite';
+
+    final result = await _runCli([
+      'capture-codex-rate-limits',
+      '--database',
+      databasePath,
+    ], fakeBin);
+
+    expect(result.exitCode, 0, reason: result.stderr);
+
+    final database = sqlite3.open(databasePath);
+    addTearDown(database.close);
+    final tables = database.select('''
+      SELECT name
+      FROM sqlite_master
+      WHERE type = 'table' AND name = 'account_quota_capture_attempts'
+    ''');
+    expect(tables, hasLength(1));
+
+    final attempts = database.select('''
+      SELECT provider, source_version, status, error_category
+      FROM account_quota_capture_attempts
+    ''');
+    expect(attempts, hasLength(1));
+    final attempt = attempts.single;
+    expect(attempt['provider'], 'codex');
+    expect(attempt['source_version'], '0.150.0');
+    expect(attempt['status'], 'complete');
+    expect(attempt['error_category'], isNull);
+  });
+
+  test('records the installed Codex version after a patch update', () async {
+    final fakeBin = Directory('${temporaryDirectory.path}/bin');
+    await fakeBin.create();
+    await _writeFakeCodex(fakeBin, version: '0.150.1', result: _validResult());
+    final databasePath = '${temporaryDirectory.path}/quota.sqlite';
+    final markerPath = '${temporaryDirectory.path}/app-server-started';
+
+    final result = await _runCli(
+      ['capture-codex-rate-limits', '--database', databasePath],
+      fakeBin,
+      markerPath: markerPath,
+    );
+
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(jsonDecode(result.stdout), {
+      'accepted': true,
+      'provider': 'codex',
+      'persistedRows': 2,
+      'sourceVersion': '0.150.1',
+      'captureStatus': 'complete',
+    });
+    expect(File(markerPath).existsSync(), isTrue);
+
+    final database = sqlite3.open(databasePath);
+    addTearDown(database.close);
+    final version = database.select('''
+      SELECT source_version
+      FROM account_quota_window_snapshots
+      LIMIT 1
+    ''').single['source_version'];
+    expect(version, '0.150.1');
+  });
+
   test(
-    'version mismatch avoids App Server start and database mutation',
+    'persists a degraded single-bucket fallback after map incompatibility',
     () async {
       final fakeBin = Directory('${temporaryDirectory.path}/bin');
       await fakeBin.create();
       await _writeFakeCodex(
         fakeBin,
         version: '0.150.1',
-        result: _validResult(),
+        result: _mapIncompatibleResult(),
       );
       final databasePath = '${temporaryDirectory.path}/quota.sqlite';
-      final markerPath = '${temporaryDirectory.path}/app-server-started';
 
-      final result = await _runCli(
-        ['capture-codex-rate-limits', '--database', databasePath],
+      final result = await _runCli([
+        'capture-codex-rate-limits',
+        '--database',
+        databasePath,
+      ], fakeBin);
+
+      expect(result.exitCode, 0, reason: result.stderr);
+      expect(jsonDecode(result.stdout), {
+        'accepted': true,
+        'provider': 'codex',
+        'persistedRows': 1,
+        'sourceVersion': '0.150.1',
+        'captureStatus': 'degraded',
+      });
+
+      final database = sqlite3.open(databasePath);
+      addTearDown(database.close);
+      final attempt = database.select('''
+      SELECT status, error_category
+      FROM account_quota_capture_attempts
+    ''').single;
+      expect(attempt['status'], 'degraded');
+      expect(attempt['error_category'], 'codex_multi_bucket_contract_invalid');
+    },
+  );
+
+  test(
+    'records a failed capture when the fallback bucket is incompatible',
+    () async {
+      final fakeBin = Directory('${temporaryDirectory.path}/bin');
+      await fakeBin.create();
+      await _writeFakeCodex(
         fakeBin,
-        markerPath: markerPath,
+        version: '0.150.1',
+        result: {'rateLimitsByLimitId': <String, Object?>{}},
       );
+      final databasePath = '${temporaryDirectory.path}/quota.sqlite';
+
+      final result = await _runCli([
+        'capture-codex-rate-limits',
+        '--database',
+        databasePath,
+      ], fakeBin);
 
       expect(result.exitCode, 1);
       expect(jsonDecode(result.stdout), {
         'accepted': false,
-        'error': 'codex_version_mismatch',
+        'error': 'codex_contract_invalid',
       });
-      expect(File(databasePath).existsSync(), isFalse);
-      expect(File(markerPath).existsSync(), isFalse);
+
+      final database = sqlite3.open(databasePath);
+      addTearDown(database.close);
+      final attempt = database.select('''
+      SELECT source_version, status, error_category
+      FROM account_quota_capture_attempts
+    ''').single;
+      expect(attempt['source_version'], '0.150.1');
+      expect(attempt['status'], 'failed');
+      expect(attempt['error_category'], 'codex_contract_invalid');
+      final windows = database.select('''
+      SELECT count(*) AS count
+      FROM account_quota_window_snapshots
+    ''').single['count'];
+      expect(windows, 0);
     },
   );
 }
@@ -171,6 +290,21 @@ Map<String, Object?> _validResult() {
         'secondary': null,
       },
     },
+  };
+}
+
+Map<String, Object?> _mapIncompatibleResult() {
+  return {
+    'rateLimits': {
+      'limitId': 'codex',
+      'primary': {
+        'usedPercent': 32,
+        'windowDurationMins': 15,
+        'resetsAt': 1787792400,
+      },
+      'secondary': null,
+    },
+    'rateLimitsByLimitId': {'codex': 'incompatible'},
   };
 }
 

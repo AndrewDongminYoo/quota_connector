@@ -6,30 +6,41 @@ import 'package:sqlite3/sqlite3.dart';
 import 'codex_app_server_rate_limits_client.dart';
 import 'sqlite_account_quota_window_store.dart';
 
-typedef CodexRateLimitsRead =
-    Future<List<AccountQuotaWindowSnapshot>> Function();
+typedef CodexRateLimitsRead = Future<CodexRateLimitsSnapshot> Function();
 
 final class CaptureCodexRateLimitsCommand {
-  CaptureCodexRateLimitsCommand({CodexRateLimitsRead? readRateLimits})
-    : _readRateLimits = readRateLimits ?? CodexAppServerRateLimitsClient().read;
+  CaptureCodexRateLimitsCommand({
+    CodexRateLimitsRead? readRateLimits,
+    DateTime Function()? clock,
+  }) : _readRateLimits =
+           readRateLimits ?? CodexAppServerRateLimitsClient().read,
+       _clock = clock ?? _utcNow;
 
   final CodexRateLimitsRead _readRateLimits;
+  final DateTime Function() _clock;
 
   Future<CaptureCodexCommandResult> run(List<String> arguments) async {
     try {
       final options = _CaptureOptions.parse(arguments);
-      final windows = await _readRateLimits();
       final store = SqliteAccountQuotaWindowStore.open(options.databasePath);
       try {
-        store.saveAll(windows);
+        try {
+          final snapshot = await _readRateLimits();
+          store.saveSnapshot(snapshot);
+          return CaptureCodexCommandResult.success(snapshot);
+        } on CodexCaptureFailure catch (failure) {
+          store.saveFailure(
+            observedAt: _clock().toUtc(),
+            sourceVersion: failure.sourceVersion,
+            errorCategory: failure.category,
+          );
+          return CaptureCodexCommandResult.captureFailure(failure.category);
+        }
       } finally {
         store.close();
       }
-      return CaptureCodexCommandResult.success(windows.length);
     } on FormatException {
       return const CaptureCodexCommandResult.invalidInput();
-    } on CodexCaptureFailure catch (failure) {
-      return CaptureCodexCommandResult.captureFailure(failure.category);
     } on FileSystemException {
       return const CaptureCodexCommandResult.persistenceFailure();
     } on SqliteException {
@@ -41,12 +52,13 @@ final class CaptureCodexRateLimitsCommand {
 final class CaptureCodexCommandResult {
   const CaptureCodexCommandResult._(this.exitCode, this.payload);
 
-  CaptureCodexCommandResult.success(int persistedRows)
+  CaptureCodexCommandResult.success(CodexRateLimitsSnapshot snapshot)
     : this._(0, {
         'accepted': true,
         'provider': 'codex',
-        'persistedRows': persistedRows,
-        'sourceVersion': '0.150.0',
+        'persistedRows': snapshot.windows.length,
+        'sourceVersion': snapshot.sourceVersion,
+        'captureStatus': snapshot.captureStatus.name,
       });
 
   const CaptureCodexCommandResult.invalidInput()
@@ -61,6 +73,8 @@ final class CaptureCodexCommandResult {
   final int exitCode;
   final Map<String, Object> payload;
 }
+
+DateTime _utcNow() => DateTime.now().toUtc();
 
 final class _CaptureOptions {
   const _CaptureOptions(this.databasePath);
