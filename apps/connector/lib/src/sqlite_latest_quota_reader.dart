@@ -1,5 +1,7 @@
 import 'package:sqlite3/sqlite3.dart';
 
+import 'sqlite_table_support.dart';
+
 final class SqliteLatestQuotaReader {
   const SqliteLatestQuotaReader();
 
@@ -7,16 +9,16 @@ final class SqliteLatestQuotaReader {
     final database = sqlite3.open(databasePath, mode: OpenMode.readOnly);
     try {
       database.execute('PRAGMA busy_timeout = 100');
-      final hasCodexSnapshots = _tableExists(
+      final hasCodexSnapshots = tableExists(
         database,
         'account_quota_window_snapshots',
       );
-      final hasCodexCaptureAttempts = _tableExists(
+      final hasCodexCaptureAttempts = tableExists(
         database,
         'account_quota_capture_attempts',
       );
       return {
-        'claude': _tableExists(database, 'quota_snapshots')
+        'claude': tableExists(database, 'quota_snapshots')
             ? _readClaude(database)
             : null,
         'codex': hasCodexSnapshots || hasCodexCaptureAttempts
@@ -31,20 +33,6 @@ final class SqliteLatestQuotaReader {
       database.close();
     }
   }
-}
-
-bool _tableExists(Database database, String tableName) {
-  return database
-      .select(
-        '''
-      SELECT 1
-      FROM sqlite_master
-      WHERE type = 'table' AND name = ?
-      LIMIT 1
-    ''',
-        [tableName],
-      )
-      .isNotEmpty;
 }
 
 Map<String, Object?>? _readClaude(Database database) {
