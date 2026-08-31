@@ -9,6 +9,11 @@ import 'sqlite_quota_snapshot_store.dart';
 final class IngestClaudeStatuslineCommand {
   const IngestClaudeStatuslineCommand();
 
+  /// The status line renders far more often than quota state changes, so the
+  /// connector keeps one observation per interval. This matches the Codex
+  /// capture cadence, which gives both providers the same row density.
+  static const captureInterval = Duration(minutes: 5);
+
   Future<IngestCommandResult> run({
     required List<String> arguments,
     required String standardInput,
@@ -34,6 +39,11 @@ final class IngestClaudeStatuslineCommand {
           observedAt: options.observedAt ?? DateTime.now().toUtc(),
           installationSecret: store.installationSecret,
         );
+        final latest = store.latestObservedAt();
+        if (latest != null &&
+            snapshot.observedAt.difference(latest) < captureInterval) {
+          return const IngestCommandResult.skipped();
+        }
         store.save(snapshot);
       } finally {
         store.close();
@@ -57,6 +67,13 @@ final class IngestCommandResult {
 
   const IngestCommandResult.success()
     : this._(0, const {'accepted': true, 'provider': 'claude'});
+
+  const IngestCommandResult.skipped()
+    : this._(0, const {
+        'accepted': true,
+        'provider': 'claude',
+        'skipped': true,
+      });
 
   const IngestCommandResult.invalidInput()
     : this._(64, const {'accepted': false, 'error': 'invalid_input'});

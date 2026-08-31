@@ -6,6 +6,10 @@ The first implementation milestone ingests Claude Code status-line quota snapsho
 ## Current scope
 
 The connector accepts fixture-compatible Claude status-line JSON, normalizes 5-hour and 7-day quota fields, replaces the raw session identifier with an installation-keyed HMAC, and stores the result locally.
+A quota window carries `resets_at` as epoch seconds or as an ISO-8601 string.
+
+The status line renders far more often than quota state changes, so the connector keeps one Claude observation per five minutes and answers `"skipped": true` for the rest.
+That interval matches the Codex capture cadence, which gives both providers the same row density.
 
 The Claude status-line passthrough sends only the normalized quota input to the connector and forwards the original JSON to the existing renderer byte-for-byte.
 Connector failures and a 250ms connector timeout do not change the renderer input or the passthrough exit code.

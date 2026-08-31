@@ -39,6 +39,17 @@ final class SqliteQuotaSnapshotStore {
     );
   }
 
+  DateTime? latestObservedAt() {
+    final latest = _database.select('''
+          SELECT MAX(observed_at_ms) AS latest
+          FROM quota_snapshots
+          WHERE provider = 'claude'
+        ''').single['latest'];
+    return latest is int
+        ? DateTime.fromMillisecondsSinceEpoch(latest, isUtc: true)
+        : null;
+  }
+
   void save(ClaudeStatuslineSnapshot snapshot) {
     _database.execute(
       '''

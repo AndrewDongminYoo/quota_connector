@@ -50,6 +50,44 @@ void main() {
     },
   );
 
+  test('keeps one Claude observation per capture interval', () async {
+    final databasePath = '${temporaryDirectory.path}/quota.sqlite';
+    final fixture = await File('test/fixtures/claude_statusline_quota.json')
+        .readAsString();
+
+    Future<_CliResult> ingestAt(String observedAt) => _runCli([
+      'ingest-claude-statusline',
+      '--database',
+      databasePath,
+      '--observed-at',
+      observedAt,
+    ], fixture);
+
+    expect((await ingestAt('2026-08-26T01:00:00Z')).exitCode, 0);
+
+    final withinInterval = await ingestAt('2026-08-26T01:04:59Z');
+    expect(withinInterval.exitCode, 0, reason: withinInterval.stderr);
+    expect(jsonDecode(withinInterval.stdout), {
+      'accepted': true,
+      'provider': 'claude',
+      'skipped': true,
+    });
+
+    expect((await ingestAt('2026-08-26T01:05:00Z')).exitCode, 0);
+
+    final database = sqlite3.open(databasePath);
+    addTearDown(database.close);
+    expect(
+      database
+          .select('SELECT observed_at_ms FROM quota_snapshots ORDER BY id')
+          .map((row) => row['observed_at_ms']),
+      [
+        DateTime.parse('2026-08-26T01:00:00Z').millisecondsSinceEpoch,
+        DateTime.parse('2026-08-26T01:05:00Z').millisecondsSinceEpoch,
+      ],
+    );
+  });
+
   test('reports malformed JSON without creating a database', () async {
     final databasePath = '${temporaryDirectory.path}/quota.sqlite';
 
