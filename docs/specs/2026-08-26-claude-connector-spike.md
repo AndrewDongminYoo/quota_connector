@@ -34,6 +34,8 @@ The connector accepts a missing quota window and persists null values for that w
 It rejects non-finite or out-of-range percentages rather than silently clamping them.
 It accepts an omitted `resets_at` value as null.
 It accepts only ISO-8601 `resets_at` strings in this spike, because that is the documented input shape under evaluation.
+This sentence is superseded: the status line was measured on 2026-08-31 sending epoch-second integers, and the connector now accepts both shapes.
+See `docs/notes/2026-08-31-claude-statusline-contract-correction.md`.
 
 ## Error and lifecycle behavior
 
