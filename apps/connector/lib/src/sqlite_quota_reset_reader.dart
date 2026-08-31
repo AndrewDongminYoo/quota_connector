@@ -122,14 +122,16 @@ List<Map<String, Object?>> _readCodex(Database database) {
 
 /// Yields each re-issue with the boundary shift that identified it.
 ///
-/// A missing percentage breaks the series rather than reading as a drop,
-/// because the connector stores a null window when the payload omits it.
+/// An observation that carries no percentage is skipped rather than ending
+/// the series, because Claude drops the five-hour window from the payload at
+/// the moment that window resets. Ending the series there would discard the
+/// one transition this exists to find. Skipping stays sound because the shift
+/// subtracts the real elapsed time across whatever gap the skip leaves.
 /// An unknown boundary cannot confirm a re-issue, so it is not reported.
 Iterable<(_Sample, _Sample, int)> _reissues(List<_Sample?> samples) sync* {
   _Sample? previous;
   for (final sample in samples) {
     if (sample == null) {
-      previous = null;
       continue;
     }
     if (previous != null && sample.usedPercent < previous.usedPercent) {

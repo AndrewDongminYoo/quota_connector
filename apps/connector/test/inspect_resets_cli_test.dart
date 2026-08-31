@@ -155,6 +155,63 @@ void main() {
     });
   });
 
+  test('detects a re-issue across a payload that omitted the window', () async {
+    final databasePath = '${temporaryDirectory.path}/quota.sqlite';
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    // The status line drops the five-hour window at the moment it resets, so
+    // the observation that carries the boundary move has no percentage at all.
+    _insertClaudeRow(
+      database,
+      observedAt: '2026-08-31T05:35:00Z',
+      fiveHourUsed: 72,
+      fiveHourResetsAt: '2026-08-31T05:40:00Z',
+      sevenDayUsed: 31,
+      sevenDayResetsAt: '2026-09-04T12:00:00Z',
+    );
+    _insertClaudeRow(
+      database,
+      observedAt: '2026-08-31T05:40:00Z',
+      fiveHourUsed: null,
+      fiveHourResetsAt: null,
+      sevenDayUsed: 32,
+      sevenDayResetsAt: '2026-09-04T12:00:00Z',
+    );
+    _insertClaudeRow(
+      database,
+      observedAt: '2026-08-31T05:45:00Z',
+      fiveHourUsed: 2,
+      fiveHourResetsAt: '2026-08-31T10:40:00Z',
+      sevenDayUsed: 32,
+      sevenDayResetsAt: '2026-09-04T12:00:00Z',
+    );
+    database.close();
+
+    final result = await _runCli([
+      'inspect-resets',
+      '--json',
+      '--database',
+      databasePath,
+    ]);
+
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(jsonDecode(result.stdout), {
+      'accepted': true,
+      'resets': {
+        'claude': [
+          {
+            'observedAt': '2026-08-31T05:45:00.000Z',
+            'window': 'fiveHour',
+            'previousUsedPercent': 72.0,
+            'usedPercent': 2.0,
+            'resetShiftMinutes': 290,
+          },
+        ],
+        'codex': null,
+      },
+    });
+  });
+
   test('requires the explicit JSON output flag', () async {
     final databasePath = '${temporaryDirectory.path}/quota.sqlite';
     final database = sqlite3.open(databasePath);
@@ -228,8 +285,8 @@ void _insertCodexWindow(
 void _insertClaudeRow(
   Database database, {
   required String observedAt,
-  required double fiveHourUsed,
-  required String fiveHourResetsAt,
+  required double? fiveHourUsed,
+  required String? fiveHourResetsAt,
   required double sevenDayUsed,
   required String sevenDayResetsAt,
 }) {
@@ -244,7 +301,7 @@ void _insertClaudeRow(
     [
       _ms(observedAt),
       fiveHourUsed,
-      _ms(fiveHourResetsAt),
+      fiveHourResetsAt == null ? null : _ms(fiveHourResetsAt),
       sevenDayUsed,
       _ms(sevenDayResetsAt),
     ],
