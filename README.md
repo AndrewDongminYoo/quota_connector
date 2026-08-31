@@ -73,6 +73,23 @@ A provider value is `null` when that provider has no stored rows.
 When a Claude row exists without quota windows, the command preserves its observation time and returns `fiveHour: null` and `sevenDay: null` instead of falling back to an older row.
 The JSON does not expose the Claude session HMAC or the selected database path.
 
+## Inspect quota re-issues
+
+The same read-only PATH entry reports every point where a provider replaced a quota window, which is the signal a future notifier would act on:
+
+```sh
+quota_connector inspect-resets --json
+```
+
+It accepts the same `--database` override as `inspect-latest`, and a provider value is `null` when that provider has no stored table.
+
+A re-issue requires two things at once: the used percentage fell, **and** the window boundary moved further ahead than the elapsed time explains.
+`resetShiftMinutes` reports that unexplained part, and `windowMinutes` gives the declared window length to compare it against.
+
+Both halves are necessary because each one alone reports events that did not happen.
+Claude's windows trail the recent past, so the percentage falls on its own as old usage ages out while `resets_at` stays put.
+The Codex `codex` bucket does the opposite and advances `resets_at` on every capture while nothing resets.
+
 Rollback restores the original renderer command without deleting the installed bundle, adapter, or SQLite state:
 
 ```json
