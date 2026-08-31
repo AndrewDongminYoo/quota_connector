@@ -44,15 +44,18 @@ jobs:
 
       - name: Test quota_core
         working-directory: packages/quota_core
-        run: dart test
+        run: dart test --test-randomize-ordering-seed=random
 
       - name: Analyze connector
         working-directory: apps/connector
         run: dart analyze
 
+      # The CLI tests each spawn a dart subprocess, so running the suites
+      # concurrently made unrelated tests fail intermittently. Serial costs
+      # nothing here because the run is dominated by subprocess startup.
       - name: Test connector
         working-directory: apps/connector
-        run: dart test
+        run: dart test -j 1 --test-randomize-ordering-seed=random
 
       - name: Check Claude passthrough syntax
         run: node --check apps/connector/bin/claude_statusline_passthrough.cjs
