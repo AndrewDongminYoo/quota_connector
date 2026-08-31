@@ -3,11 +3,11 @@
   "rate_limits": {
     "five_hour": {
       "used_percentage": 72.5,
-      "resets_at": "2026-08-26T05:40:00Z"
+      "resets_at": 1787722800
     },
     "seven_day": {
       "used_percentage": 43,
-      "resets_at": "2026-08-30T00:00:00Z"
+      "resets_at": 1788048000
     }
   }
 }

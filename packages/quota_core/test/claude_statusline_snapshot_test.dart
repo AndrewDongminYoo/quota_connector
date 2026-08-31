@@ -44,6 +44,23 @@ void main() {
     expect(snapshot.sevenDay, isNull);
   });
 
+  test('accepts a seven-day window that arrives without a five-hour one', () {
+    final snapshot = ClaudeStatuslineSnapshot.parse(
+      {
+        'session_id': 'another-session',
+        'rate_limits': {
+          'seven_day': {'used_percentage': 43, 'resets_at': 1788048000},
+        },
+      },
+      observedAt: DateTime.parse(observedAt),
+      installationSecret: utf8.encode(installationSecret),
+    );
+
+    expect(snapshot.fiveHour, isNull);
+    expect(snapshot.sevenDay?.usedPercentage, 43);
+    expect(snapshot.sevenDay?.resetsAt, DateTime.parse('2026-08-30T00:00:00Z'));
+  });
+
   test('rejects an out-of-range quota percentage', () {
     expect(
       () => ClaudeStatuslineSnapshot.parse(

@@ -105,13 +105,24 @@ DateTime? _optionalTimestamp(Object? value, String fieldName) {
   if (value == null) {
     return null;
   }
+  // The status line sends epoch seconds.
+  if (value is int) {
+    return DateTime.fromMillisecondsSinceEpoch(
+      value * Duration.millisecondsPerSecond,
+      isUtc: true,
+    );
+  }
   if (value is! String) {
-    throw FormatException('$fieldName must be an ISO-8601 string');
+    throw FormatException(
+      '$fieldName must be epoch seconds or an ISO-8601 string',
+    );
   }
 
   final parsed = DateTime.tryParse(value);
   if (parsed == null) {
-    throw FormatException('$fieldName must be an ISO-8601 string');
+    throw FormatException(
+      '$fieldName must be epoch seconds or an ISO-8601 string',
+    );
   }
   return parsed.toUtc();
 }
