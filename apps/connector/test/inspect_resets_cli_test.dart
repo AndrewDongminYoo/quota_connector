@@ -64,6 +64,8 @@ void main() {
             'usedPercent': 0.0,
             'resetShiftMinutes': 2880,
             'windowMinutes': 10080,
+            'predictedResetAt': '2026-09-03T21:20:00.000Z',
+            'early': true,
           },
         ],
       },
@@ -110,6 +112,8 @@ void main() {
             'previousUsedPercent': 72.5,
             'usedPercent': 3.0,
             'resetShiftMinutes': 300,
+            'predictedResetAt': '2026-08-31T05:40:00.000Z',
+            'early': true,
           },
         ],
         'codex': null,
@@ -205,11 +209,51 @@ void main() {
             'previousUsedPercent': 72.0,
             'usedPercent': 2.0,
             'resetShiftMinutes': 290,
+            'predictedResetAt': '2026-08-31T05:40:00.000Z',
+            'early': false,
           },
         ],
         'codex': null,
       },
     });
+  });
+
+  test('marks a recovery after a long gap as not early', () async {
+    final databasePath = '${temporaryDirectory.path}/quota.sqlite';
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    // Nothing was captured for days, so the boundary the older observation
+    // advertised is long past and its recovery cannot be called early.
+    _insertClaudeRow(
+      database,
+      observedAt: '2026-08-27T12:26:50Z',
+      fiveHourUsed: 72.5,
+      fiveHourResetsAt: '2026-08-26T05:40:00Z',
+      sevenDayUsed: 43,
+      sevenDayResetsAt: '2026-08-30T00:00:00Z',
+    );
+    _insertClaudeRow(
+      database,
+      observedAt: '2026-08-31T02:50:28Z',
+      fiveHourUsed: 27,
+      fiveHourResetsAt: '2026-08-31T05:40:00Z',
+      sevenDayUsed: 23,
+      sevenDayResetsAt: '2026-09-04T12:00:00Z',
+    );
+    database.close();
+
+    final result = await _runCli([
+      'inspect-resets',
+      '--json',
+      '--database',
+      databasePath,
+    ]);
+
+    expect(result.exitCode, 0, reason: result.stderr);
+    final claude =
+        (jsonDecode(result.stdout) as Map)['resets']['claude'] as List;
+    expect(claude, hasLength(2));
+    expect(claude.every((event) => (event as Map)['early'] == false), isTrue);
   });
 
   test('requires the explicit JSON output flag', () async {

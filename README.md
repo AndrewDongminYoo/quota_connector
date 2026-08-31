@@ -90,6 +90,10 @@ Both halves are necessary because each one alone reports events that did not hap
 Claude's windows trail the recent past, so the percentage falls on its own as old usage ages out while `resets_at` stays put.
 The Codex `codex` bucket does the opposite and advances `resets_at` on every capture while nothing resets.
 
+Each re-issue is then measured against the boundary the previous observation had advertised, which `predictedResetAt` repeats.
+`early` is true when the quota came back **before** that boundary, meaning the provider diverged from what it had predicted; that is the subset a notifier should act on.
+A re-issue at or after the advertised boundary is the window rolling over on schedule, and so is one seen after a capture gap long enough that the boundary had already passed.
+
 Rollback restores the original renderer command without deleting the installed bundle, adapter, or SQLite state:
 
 ```json

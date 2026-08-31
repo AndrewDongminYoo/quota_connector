@@ -17,6 +17,11 @@ typedef _Sample = ({
 /// reports events that did not happen: Claude's trailing windows shed old
 /// usage while the boundary stays put, and the Codex `codex` bucket advances
 /// `resets_at` on every capture without anything resetting.
+///
+/// Each re-issue is then measured against the boundary the previous
+/// observation had advertised. One that arrives before that boundary is the
+/// provider diverging from what it predicted, which is the case worth acting
+/// on; one at or after it is the window rolling over on schedule.
 final class SqliteQuotaResetReader {
   const SqliteQuotaResetReader();
 
@@ -68,6 +73,7 @@ List<Map<String, Object?>> _readClaude(Database database) {
         'previousUsedPercent': previous.usedPercent,
         'usedPercent': current.usedPercent,
         'resetShiftMinutes': shift,
+        ..._prediction(previous, current),
       });
     }
   }
@@ -114,6 +120,7 @@ List<Map<String, Object?>> _readCodex(Database database) {
         'usedPercent': current.usedPercent,
         'resetShiftMinutes': shift,
         'windowMinutes': current.windowMinutes,
+        ..._prediction(previous, current),
       });
     }
   }
@@ -162,6 +169,22 @@ _Sample? _sample(
         ? null
         : _optionalInt(row[windowColumn]),
   );
+}
+
+/// The boundary the earlier observation advertised, and whether the quota
+/// came back before it.
+///
+/// A recovery at or after the advertised boundary is the window rolling over
+/// on schedule. One before it means the provider re-issued the window early,
+/// which is the divergence worth acting on. After a gap long enough that the
+/// advertised boundary is already past, there is no evidence either way, so
+/// the recovery is not called early.
+Map<String, Object?> _prediction(_Sample previous, _Sample current) {
+  final predicted = previous.resetsAtMs!;
+  return {
+    'predictedResetAt': _iso(predicted),
+    'early': current.observedAtMs < predicted,
+  };
 }
 
 /// The part of the boundary move that elapsed time does not explain.
