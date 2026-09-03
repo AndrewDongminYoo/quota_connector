@@ -471,6 +471,7 @@ Map version, start, initialize, read, protocol, contract, and shutdown failures 
 ```plaintext
 codex_not_found
 codex_version_failed
+codex_version_timed_out
 codex_version_mismatch
 app_server_start_failed
 app_server_initialize_failed

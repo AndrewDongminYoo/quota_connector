@@ -349,12 +349,32 @@ void main() {
     final launcher = FakeCodexProcessLauncher([version]);
     final client = _client(launcher);
 
-    await _expectFailure(client.read(), 'codex_version_failed');
+    await _expectFailure(client.read(), 'codex_version_timed_out');
 
     expect(launcher.starts, hasLength(1));
     expect(version.terminated, isTrue);
     expect(version.forceKilled, isTrue);
     expect(version.hasExited, isTrue);
+  });
+
+  test('keeps a non-zero version exit in codex_version_failed', () async {
+    final version = FakeCodexProcessHandle.version('', exitCode: 1);
+    final launcher = FakeCodexProcessLauncher([version]);
+    final client = _client(launcher);
+
+    await _expectFailure(client.read(), 'codex_version_failed');
+
+    expect(launcher.starts, hasLength(1));
+  });
+
+  test('keeps unparsable version output in codex_version_failed', () async {
+    final version = FakeCodexProcessHandle.version('not a version line');
+    final launcher = FakeCodexProcessLauncher([version]);
+    final client = _client(launcher);
+
+    await _expectFailure(client.read(), 'codex_version_failed');
+
+    expect(launcher.starts, hasLength(1));
   });
 }
 

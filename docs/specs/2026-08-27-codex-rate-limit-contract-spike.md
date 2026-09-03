@@ -141,7 +141,7 @@ If graceful shutdown does not finish in 2 seconds:
 2. Wait for a second bounded 2-second grace period.
 3. Force-kill only the owned child process if it is still running.
 
-The `codex --version` timeout must complete before the connector starts the App Server.
+The `codex --version` timeout must complete before the connector starts the App Server and must return `codex_version_timed_out`; a non-zero exit or an unparsable version line returns `codex_version_failed`.
 An initialize timeout must return `app_server_initialize_failed`.
 A rate-limits response timeout must return `app_server_rate_limits_read_failed`.
 A process that remains after both shutdown grace periods must return `app_server_shutdown_failed`.
@@ -286,6 +286,7 @@ Use these stable error categories:
 invalid_input
 codex_not_found
 codex_version_failed
+codex_version_timed_out
 codex_version_mismatch
 app_server_start_failed
 app_server_initialize_failed

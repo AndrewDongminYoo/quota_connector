@@ -220,7 +220,7 @@ final class CodexAppServerRateLimitsClient {
       await _stopTimedOutProcess(process);
       await _drainBounded(standardOutput, timeouts.terminateGrace);
       await _drainBounded(standardErrorDrain, timeouts.terminateGrace);
-      throw const CodexCaptureFailure('codex_version_failed');
+      throw const CodexCaptureFailure('codex_version_timed_out');
     } on CodexCaptureFailure {
       rethrow;
     } on Object {
