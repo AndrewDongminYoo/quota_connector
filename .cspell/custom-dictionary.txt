@@ -1,8 +1,12 @@
 agentcat
 coalescible
+dongminyu
 HMAC
 lookback
+lproj
 osascript
 pinact
+quotaconnector
 statusline
+subosito
 unixepoch

@@ -35,11 +35,20 @@
   "allowCompoundWords": false,
   "enableGlobDot": true,
   "useGitignore": true,
-  "ignoreWords": ["meta-data", "plaintext"],
+  "ignoreWords": [
+    "meta-data",
+    "plaintext"
+  ],
   "ignorePaths": [
     ".git",
     ".gitignore",
-    "tool/fixtures/codex_app_server_0_150_0_schema/**"
+    "tool/fixtures/codex_app_server_0_150_0_schema/**",
+    "apps/mobile/.metadata",
+    "apps/mobile/ios/Runner.xcodeproj/**",
+    "apps/mobile/ios/Runner.xcworkspace/**",
+    "apps/mobile/ios/Flutter/**",
+    "apps/mobile/ios/Runner/Base.lproj/**",
+    "apps/mobile/ios/Runner/Assets.xcassets/**"
   ],
   "words": []
 }

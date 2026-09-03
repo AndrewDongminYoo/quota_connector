@@ -15,6 +15,7 @@ Keep the installation key as binary SQLite metadata in the explicitly selected l
 ## Engineering
 
 Use Dart packages under `packages/` and applications under `apps/`.
+The Flutter client at `apps/mobile` is deliberately outside the root pub workspace: it depends on the exported document rather than on any package in it, and membership would put Flutter SDK packages into the single root lockfile the connector's own CI resolves.
 Write a failing behavioral test before production Dart code.
 Use SQLite through the Dart `sqlite3` package for durable connector state; do not shell out to the `sqlite3` executable.
 Keep the status-line caller fail-open: an ingest failure must not alter its rendered output.

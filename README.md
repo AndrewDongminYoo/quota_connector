@@ -29,6 +29,12 @@ node --test apps/connector/test/claude_statusline_passthrough_test.cjs
 dart build cli --target apps/connector/bin/quota_connector.dart --output <temporary directory>
 ```
 
+The iOS client is verified on its own, because it is not a member of the root pub workspace:
+
+```sh
+cd apps/mobile && flutter pub get && flutter analyze && flutter test
+```
+
 `sqlite3 3.5.2` uses a native code asset, so the deployable command is a CLI bundle containing `bundle/bin/quota_connector` and `bundle/lib/libsqlite3.dylib`.
 Do not deploy only the executable or replace this command with `dart compile exe`.
 
