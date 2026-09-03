@@ -1,16 +1,35 @@
 import 'package:flutter/material.dart';
+import 'package:path_provider/path_provider.dart';
+
+import 'src/quota_screen.dart';
+import 'src/quota_state_source.dart';
+
+/// The filename the connector's `export-state` writes.
+const quotaStateFilename = 'quota-state.json';
 
 void main() {
-  runApp(const QuotaApp());
+  runApp(QuotaApp(source: FileQuotaStateSource(_documentPath)));
+}
+
+/// Where the document lives until the iCloud container exists.
+///
+/// The app's own documents directory, which a simulator run can be handed a
+/// real exported document through. Moving to the container replaces this
+/// function and nothing else.
+Future<String> _documentPath() async {
+  final directory = await getApplicationDocumentsDirectory();
+  return '${directory.path}/$quotaStateFilename';
 }
 
 /// The client half of the connector.
 ///
-/// It reads the document `quota_connector export-state` writes, rather than the
+/// It reads the document `quota_connector export-state` writes rather than the
 /// SQLite database: the boundary classification and the projection are settled
 /// on the Mac so this app never re-derives them.
 class QuotaApp extends StatelessWidget {
-  const QuotaApp({super.key});
+  const QuotaApp({required this.source, super.key});
+
+  final QuotaStateSource source;
 
   @override
   Widget build(BuildContext context) {
@@ -19,41 +38,7 @@ class QuotaApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
       ),
-      home: const QuotaHomePage(),
-    );
-  }
-}
-
-class QuotaHomePage extends StatelessWidget {
-  const QuotaHomePage({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Scaffold(
-      appBar: AppBar(title: const Text('Quota')),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Text(
-                'No state source configured',
-                style: theme.textTheme.titleMedium,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'This build is the scaffold. Reading the exported document '
-                'needs the iCloud container, which is set up with the app '
-                'signing configuration.',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium,
-              ),
-            ],
-          ),
-        ),
-      ),
+      home: QuotaScreen(source: source),
     );
   }
 }

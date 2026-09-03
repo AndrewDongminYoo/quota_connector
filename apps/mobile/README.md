@@ -24,7 +24,19 @@ cd apps/mobile && flutter pub get
 cd apps/mobile && flutter analyze && flutter test
 ```
 
+## What it shows
+
+Each window's used percentage, and two things the Mac already decided:
+
+- Whether its reset time is a real deadline. A window whose boundary slides with the clock gets no countdown, because a countdown drawn from it would never reach zero.
+- Whether the current pace runs out before the window turns over. When it does, that is the window's headline; when the projection was withheld, the screen says why and shows how many observations it had.
+
+The screen computes exactly one thing itself: how old the document is, which decides whether the Mac has stopped reporting. That failure is silent by construction, so a stale document is called out rather than rendered as if current.
+A provider whose capture is failing is reported separately, because a failing capture means the Mac is awake and one provider's collection is broken, which is a different problem from nothing running at all.
+
+An unknown `schemaVersion` is refused rather than rendered, naming both versions. A confident wrong quota number is worse than an admitted gap.
+
 ## Status
 
-Scaffold only. Reading the exported document needs the iCloud container, whose identifier follows the bundle identifier `com.dongminyu.quotaconnector` and is configured together with app signing.
-The home screen says so rather than showing placeholder numbers.
+The document source is the app's own documents directory, so a simulator run can be handed a real exported document.
+Moving to the iCloud container replaces the path resolution in `main.dart` and nothing else; that container's identifier follows the bundle identifier `com.dongminyu.quotaconnector` and is configured together with app signing.

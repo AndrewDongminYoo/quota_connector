@@ -1,0 +1,341 @@
+import 'package:flutter/material.dart';
+
+import 'quota_state.dart';
+import 'quota_state_source.dart';
+
+/// Renders the exported document, including every way it can stop being true.
+///
+/// The numbers are the easy half. What decides whether this screen can be
+/// trusted is saying when it is out of date, because a file-reading client
+/// cannot tell a quiet Mac from a broken one by looking at the numbers.
+class QuotaScreen extends StatefulWidget {
+  const QuotaScreen({required this.source, this.clock, super.key});
+
+  final QuotaStateSource source;
+  final DateTime Function()? clock;
+
+  @override
+  State<QuotaScreen> createState() => _QuotaScreenState();
+}
+
+class _QuotaScreenState extends State<QuotaScreen> {
+  late Future<_Load> _load;
+
+  @override
+  void initState() {
+    super.initState();
+    _load = _read();
+  }
+
+  DateTime get _now => (widget.clock ?? DateTime.now)().toUtc();
+
+  Future<_Load> _read() async {
+    final String? contents;
+    try {
+      contents = await widget.source.read();
+    } on Object {
+      return const _Load.unreadable();
+    }
+    if (contents == null) {
+      return const _Load.absent();
+    }
+    try {
+      return _Load.loaded(QuotaState.parse(contents));
+    } on UnsupportedQuotaSchema catch (error) {
+      return _Load.unsupported(error);
+    } on Object {
+      return const _Load.unreadable();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Quota')),
+      body: RefreshIndicator(
+        onRefresh: () async => setState(() => _load = _read()),
+        child: FutureBuilder<_Load>(
+          future: _load,
+          builder: (context, snapshot) {
+            if (!snapshot.hasData) {
+              return const Center(child: CircularProgressIndicator());
+            }
+            return _body(context, snapshot.data!);
+          },
+        ),
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, _Load load) {
+    final state = load.state;
+    return ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (load.absent)
+          const _Notice(
+            icon: Icons.inbox_outlined,
+            title: 'Nothing exported yet',
+            detail:
+                'The connector has not written a document to this device. '
+                'Run export-state on the Mac.',
+          )
+        else if (load.unreadable)
+          const _Notice(
+            icon: Icons.error_outline,
+            title: 'The document could not be read',
+            detail:
+                'It is missing fields or is not the shape this app expects.',
+            severe: true,
+          )
+        else if (load.unsupported != null)
+          _Notice(
+            icon: Icons.system_update_outlined,
+            title: 'This app is too old for the document',
+            detail:
+                'The document is version ${load.unsupported!.documentVersion} '
+                'and this build reads version '
+                '${load.unsupported!.supportedVersion}. Nothing is shown rather '
+                'than a guess.',
+            severe: true,
+          )
+        else if (state != null) ...[
+          _Freshness(state: state, now: _now),
+          const SizedBox(height: 8),
+          for (final provider in state.providers)
+            _ProviderCard(provider: provider, now: _now),
+        ],
+      ],
+    );
+  }
+}
+
+/// How old the document is, and whether that means the Mac stopped reporting.
+class _Freshness extends StatelessWidget {
+  const _Freshness({required this.state, required this.now});
+
+  final QuotaState state;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final age = _describeDuration(state.ageAt(now));
+    if (!state.isStaleAt(now)) {
+      return _Notice(
+        icon: Icons.check_circle_outline,
+        title: 'Updated $age ago',
+        detail: null,
+      );
+    }
+    return _Notice(
+      icon: Icons.cloud_off_outlined,
+      title: 'The Mac stopped reporting',
+      detail: 'The newest document is $age old, so these numbers are behind.',
+      severe: true,
+    );
+  }
+}
+
+class _ProviderCard extends StatelessWidget {
+  const _ProviderCard({required this.provider, required this.now});
+
+  final QuotaProvider provider;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final capture = provider.capture;
+    return Card(
+      margin: const EdgeInsets.only(bottom: 12),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(provider.provider, style: theme.textTheme.titleMedium),
+            if (capture != null && !capture.isHealthy) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Capture failing: ${capture.error ?? capture.status}',
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+            for (final window in provider.windows) ...[
+              const SizedBox(height: 16),
+              _WindowTile(window: window, now: now),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WindowTile extends StatelessWidget {
+  const _WindowTile({required this.window, required this.now});
+
+  final QuotaWindow window;
+  final DateTime now;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Expanded(child: Text(window.key, style: theme.textTheme.bodyLarge)),
+            Text(
+              '${_trimmed(window.usedPercent)}%',
+              style: theme.textTheme.titleMedium,
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: (window.usedPercent / 100).clamp(0, 1),
+            minHeight: 6,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Text(_boundaryLine(), style: theme.textTheme.bodySmall),
+        Text(
+          _projectionLine(),
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: window.projection.exhaustedAt != null
+                ? theme.colorScheme.error
+                : null,
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// A sliding boundary advances with the clock, so it gets no countdown.
+  String _boundaryLine() {
+    return switch (window.boundary) {
+      QuotaBoundary.fixed when window.resetsAt != null =>
+        'Resets in ${_describeDuration(window.resetsAt!.difference(now))}',
+      QuotaBoundary.fixed => 'No reset time reported',
+      QuotaBoundary.sliding =>
+        'Its reset time moves with the clock, so it is not a deadline',
+      QuotaBoundary.unknown => 'Not enough history to know if it is a deadline',
+    };
+  }
+
+  String _projectionLine() {
+    final projection = window.projection;
+    final exhaustedAt = projection.exhaustedAt;
+    if (exhaustedAt != null) {
+      return 'Runs out in ${_describeDuration(exhaustedAt.difference(now))} '
+          'at the current pace';
+    }
+    final atReset = projection.usedPercentAtReset;
+    if (atReset != null) {
+      return 'About ${_trimmed(atReset)}% by then at the current pace';
+    }
+    if (window.boundary != QuotaBoundary.fixed) {
+      return 'No projection: a moving boundary gives no deadline to run out '
+          'against';
+    }
+    return 'Not enough history to project, from '
+        '${projection.sampleCount} observations';
+  }
+}
+
+class _Notice extends StatelessWidget {
+  const _Notice({
+    required this.icon,
+    required this.title,
+    required this.detail,
+    this.severe = false,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? detail;
+  final bool severe;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = severe ? theme.colorScheme.error : null;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, color: color),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: theme.textTheme.titleSmall?.copyWith(color: color),
+                ),
+                if (detail != null) ...[
+                  const SizedBox(height: 4),
+                  Text(detail!, style: theme.textTheme.bodySmall),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// What the screen loaded, which is one of five outcomes.
+final class _Load {
+  const _Load._({
+    this.state,
+    this.absent = false,
+    this.unreadable = false,
+    this.unsupported,
+  });
+
+  const _Load.absent() : this._(absent: true);
+  const _Load.unreadable() : this._(unreadable: true);
+  const _Load.unsupported(UnsupportedQuotaSchema error)
+    : this._(unsupported: error);
+  const _Load.loaded(QuotaState state) : this._(state: state);
+
+  final QuotaState? state;
+  final bool absent;
+  final bool unreadable;
+  final UnsupportedQuotaSchema? unsupported;
+}
+
+String _trimmed(double value) {
+  return value == value.roundToDouble()
+      ? value.round().toString()
+      : value.toStringAsFixed(1);
+}
+
+/// A coarse, readable duration. Precision beyond this would imply the numbers
+/// are fresher than a five-minute capture interval can make them.
+String _describeDuration(Duration duration) {
+  final total = duration.isNegative ? Duration.zero : duration;
+  if (total.inMinutes < 1) {
+    return 'under a minute';
+  }
+  if (total.inHours < 1) {
+    return '${total.inMinutes}m';
+  }
+  if (total.inDays < 1) {
+    final minutes = total.inMinutes.remainder(60);
+    return minutes == 0 ? '${total.inHours}h' : '${total.inHours}h ${minutes}m';
+  }
+  final hours = total.inHours.remainder(24);
+  return hours == 0 ? '${total.inDays}d' : '${total.inDays}d ${hours}h';
+}
