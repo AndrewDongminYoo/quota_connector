@@ -14,8 +14,11 @@ That interval matches the Codex capture cadence, which gives both providers the 
 The Claude status-line passthrough sends only the normalized quota input to the connector and forwards the original JSON to the existing renderer byte-for-byte.
 Connector failures and a 250ms connector timeout do not change the renderer input or the passthrough exit code.
 
-The repository does not install the adapter, the notifier schedule, or edit Claude settings automatically.
-The milestone does not start a background daemon, call provider or relay APIs, deliver anything off this machine, or include mobile UI.
+The repository does not install the adapter, the notifier schedule, the export schedule, or edit Claude settings automatically.
+The milestone does not start a background daemon, call provider or relay APIs, or include mobile UI.
+
+One thing does leave this machine, and only one: `export-state` writes an interpreted quota summary to a path you choose, which is how a client on another device reads it.
+The installation secret and every session key stay in the database, so that summary is an aggregate rather than the stored rows, and the connector still makes no network call of its own.
 
 ## Verify locally
 
@@ -143,6 +146,30 @@ Three limits of the delivery path are worth knowing before relying on it:
 - The notification is attributed to Script Editor, because `osascript` carries no bundle identifier of its own. Turning off Script Editor notifications silences this connector along with every other script on the machine.
 - An active Focus mode suppresses the banner, and the notifier cannot detect that.
 - The `presented` column of the macOS notification database does not report whether a banner appeared, so nothing here proves a notification reached your eyes.
+
+
+## Export state for a client
+
+A client on another device reads one interpreted document rather than the database:
+
+```sh
+quota_connector export-state --json --database /absolute/path/to/quota.sqlite3 --output /absolute/path/to/quota-state.json
+```
+
+Both paths are required and absolute, so no iCloud container or state location is baked into the binary.
+The file is replaced whole through a temporary file in the same directory, so a reader sees the previous document or the new one and never a partial one, and a failure before the rename leaves the previous document untouched.
+
+The interpretation is the point of the command. The stored numbers mislead when read raw, so the document settles two things the client must not re-derive:
+
+- `boundary` says whether a window's reset time is a real deadline. It is `fixed` when the boundary held across observations, `sliding` when it advanced with the clock instead, and `unknown` when there is too little history. One Codex bucket slides on every capture, so a countdown drawn from it would never reach zero.
+- `projection` says whether the current pace runs out before the window turns over, giving `usedPercentAtReset` and an `exhaustedAt` when it does. It is withheld for a sliding boundary and for fewer than three observations, and `sampleCount` always reports how many observations backed it.
+
+`generatedAt` is how a client detects a Mac that stopped reporting. That failure is silent: when the capture job dies nothing is written and the last document simply stays.
+For Codex, `capture` repeats the last capture status, which separates a sleeping Mac from a failing capture. Claude records no capture attempts, so its `capture` is null and its observation age is the only signal.
+
+`schemaVersion` is the compatibility gate. A client that does not recognize the version should say so rather than render a guess.
+
+Scheduling the export is a manual step, the same as the notifier's, and `docs/specs/2026-09-03-client-state-export.md` holds the full contract.
 
 
 ## Measured behavior

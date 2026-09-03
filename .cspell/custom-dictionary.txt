@@ -1,6 +1,7 @@
 agentcat
 coalescible
 HMAC
+lookback
 osascript
 pinact
 statusline
