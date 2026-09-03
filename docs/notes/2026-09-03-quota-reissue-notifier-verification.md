@@ -56,8 +56,25 @@ A review pass after the implementation was green found both, and neither could h
 `dart format --output=none --set-exit-if-changed` initially reported a change and was misread as passing, because `$?` after a pipe is the exit code of `tail` rather than of the formatter.
 Re-running it without a pipe returned 1, the formatter was applied, and the re-check returned 0.
 
-## Not deployed
+## Deployed
 
-The notifier schedule was not installed.
-The installed CLI bundle still carries the 12:10 KST build from the version-probe timeout split, so the scheduled Codex capture is undisturbed and the notifier does not yet run on its own.
-Installing it means adding a LaunchAgent, which `AGENTS.md` keeps as a manual step; `README.md` carries the plist fragment.
+The operator asked for the notifications, so the schedule was installed on 2026-09-03 at 13:33 KST.
+
+The installed CLI bundle was replaced with the build carrying the notifier, and the existing Codex capture job was booted out and bootstrapped again, because launchd caches a code requirement for the program it runs.
+That job came back at `last exit code = 0` and wrote a fresh `complete` capture at 13:33:25 KST.
+
+A second LaunchAgent now runs `notify-quota-reissues` every 300 seconds, matching the capture cadence.
+Its plist mirrors the shape the delivery probe verified rather than the capture job's, so it declares neither `ProcessType` nor `LowPriorityIO`, and it writes no stderr file, which keeps the retention bound the launchd non-goal in the 2026-08-26 spec asked for.
+
+The first scheduled run backfilled 16 rows and delivered nothing, which is the burst guard working on real data:
+
+| Provider | Window | Rows |
+| --- | --- | ---: |
+| Claude | `fiveHour` | 13 |
+| Claude | `sevenDay` | 1 |
+| Codex | `codex:primary` | 2 |
+
+A second run recorded nothing further, and the installed binary was separately proven to deliver by releasing two rows on a scratch copy: two notification records appeared at 13:34:37 KST while the live table stayed at 16 rows and zero deliveries.
+
+Both jobs report `last exit code = 0`.
+The previous bundle is kept in this session's scratch directory in case a rollback is wanted.
