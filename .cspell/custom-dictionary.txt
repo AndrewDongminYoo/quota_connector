@@ -1,5 +1,6 @@
 agentcat
 coalescible
+CODESIGNING
 dongminyu
 HMAC
 lookback
