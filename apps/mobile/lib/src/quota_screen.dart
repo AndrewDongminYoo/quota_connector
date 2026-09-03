@@ -219,8 +219,14 @@ class _WindowTile extends StatelessWidget {
   }
 
   /// A sliding boundary advances with the clock, so it gets no countdown.
+  ///
+  /// A deadline already in the past gets none either. The document predates
+  /// its own window turning over, so counting down to it would present a past
+  /// event as imminent.
   String _boundaryLine() {
     return switch (window.boundary) {
+      QuotaBoundary.fixed when _isPast(window.resetsAt) =>
+        'Its reset time has passed, so this window has since turned over',
       QuotaBoundary.fixed when window.resetsAt != null =>
         'Resets in ${_describeDuration(window.resetsAt!.difference(now))}',
       QuotaBoundary.fixed => 'No reset time reported',
@@ -230,9 +236,15 @@ class _WindowTile extends StatelessWidget {
     };
   }
 
+  bool _isPast(DateTime? moment) => moment != null && moment.isBefore(now);
+
   String _projectionLine() {
     final projection = window.projection;
     final exhaustedAt = projection.exhaustedAt;
+    if (_isPast(exhaustedAt)) {
+      return 'It was projected to run out '
+          '${_describeDuration(now.difference(exhaustedAt!))} ago';
+    }
     if (exhaustedAt != null) {
       return 'Runs out in ${_describeDuration(exhaustedAt.difference(now))} '
           'at the current pace';
@@ -324,6 +336,11 @@ String _trimmed(double value) {
 
 /// A coarse, readable duration. Precision beyond this would imply the numbers
 /// are fresher than a five-minute capture interval can make them.
+///
+/// A negative duration is clamped rather than rendered, so every caller must
+/// decide for itself whether a moment is past before asking for a countdown:
+/// clamping alone turned two hours ago into "under a minute" and presented a
+/// window that had already turned over as one about to.
 String _describeDuration(Duration duration) {
   final total = duration.isNegative ? Duration.zero : duration;
   if (total.inMinutes < 1) {

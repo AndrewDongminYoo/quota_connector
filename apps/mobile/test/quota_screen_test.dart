@@ -54,6 +54,34 @@ void main() {
     expect(find.textContaining('no deadline'), findsOneWidget);
   });
 
+  testWidgets('says a passed reset time has passed', (tester) async {
+    // A document old enough that its window has since turned over. Clamping
+    // the negative duration would render two hours ago as "under a minute",
+    // presenting a past event as imminent.
+    await _pump(
+      tester,
+      _source(_encode(_document())),
+      now: DateTime.parse('2026-09-03T09:20:00.000Z'),
+    );
+
+    expect(find.textContaining('reset time has passed'), findsOneWidget);
+    expect(find.textContaining('Resets in'), findsNothing);
+  });
+
+  testWidgets('says a passed exhaustion time has passed', (tester) async {
+    final document = _document();
+    _firstWindow(document)['projection'] = {
+      'usedPercentAtReset': 100,
+      'exhaustedAt': '2026-09-03T05:00:00.000Z',
+      'sampleCount': 33,
+    };
+
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.textContaining('was projected to run out'), findsOneWidget);
+    expect(find.textContaining('Runs out in'), findsNothing);
+  });
+
   testWidgets('reports a stale document with its age', (tester) async {
     await _pump(
       tester,

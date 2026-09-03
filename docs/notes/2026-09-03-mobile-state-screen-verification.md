@@ -45,10 +45,31 @@ It is the only dependency the app has beyond Flutter itself.
 
 ## Gates
 
-`dart format --set-exit-if-changed`, `flutter analyze` and `flutter test` passed for `apps/mobile` at 20 tests, and cspell passed over every tracked file.
+`dart format --set-exit-if-changed`, `flutter analyze` and `flutter test` passed for `apps/mobile` at 22 tests, and cspell passed over every tracked file.
 The connector's own gates were untouched by this change.
+
+## Run on a simulator
+
+The app was built, installed and launched on a booted iPhone 17 Pro simulator running iOS 26.5, and driven through four states with the connector writing straight into the app's container.
+
+| State | How it was produced | What appeared |
+| --- | --- | --- |
+| Absent | Launched before any document existed | Nothing exported yet |
+| Current | `export-state` written into the app container | Freshness, both providers, five windows |
+| Stale | `generatedAt` moved back 3h 20m | The Mac stopped reporting, with the age |
+| Capture failing | The Codex capture status set to failed | Reported on the Codex card while the staleness notice stayed separate |
+
+The current state showed what the export intends to say: countdowns and projections on the three fixed windows, and on both sliding windows no countdown, the sentence that their reset time is not a deadline, and a withheld projection.
+
+## A defect the simulator found and the tests did not
+
+Every deadline in the document is an absolute timestamp, and the screen subtracted the current time from it. The helper that formats a duration clamps a negative value to zero, so a reset time two hours in the past rendered as "Resets in under a minute" and an exhaustion time five hours past rendered as "Runs out in under a minute at the current pace".
+
+That is the exact shape this screen exists to avoid: a past event presented as imminent, in red, on a document already labelled stale. No test caught it because every fixture put its deadlines in the future.
+
+The screen now says a passed reset time has passed and reports a past projection as how long ago it was expected, the clamp carries a comment saying why each caller must decide for itself, and two tests cover both. The fix was rebuilt, reinstalled and re-photographed on the simulator rather than trusted from the suite.
 
 ## Not deployed
 
-The app has not been run on a simulator or a device.
-The document source is the app's documents directory, so a simulator run needs a document copied into the app container; the iCloud container replaces that path resolution and is configured with app signing.
+The iCloud container is still not configured, so the app reads its own documents directory and a run needs a document copied in.
+Moving to the container replaces the path resolution in `main.dart` and nothing else.
