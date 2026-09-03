@@ -5,6 +5,7 @@ import 'package:quota_connector/src/capture_codex_rate_limits_command.dart';
 import 'package:quota_connector/src/ingest_claude_statusline_command.dart';
 import 'package:quota_connector/src/inspect_latest_command.dart';
 import 'package:quota_connector/src/inspect_resets_command.dart';
+import 'package:quota_connector/src/notify_quota_reissues_command.dart';
 
 Future<void> main(List<String> arguments) async {
   if (arguments.isNotEmpty && arguments.first == 'ingest-claude-statusline') {
@@ -35,6 +36,15 @@ Future<void> main(List<String> arguments) async {
 
   if (arguments.isNotEmpty && arguments.first == 'inspect-resets') {
     final result = const InspectResetsCommand().run(arguments.skip(1).toList());
+    stdout.writeln(jsonEncode(result.payload));
+    exitCode = result.exitCode;
+    return;
+  }
+
+  if (arguments.isNotEmpty && arguments.first == 'notify-quota-reissues') {
+    final result = await const NotifyQuotaReissuesCommand().run(
+      arguments.skip(1).toList(),
+    );
     stdout.writeln(jsonEncode(result.payload));
     exitCode = result.exitCode;
     return;
