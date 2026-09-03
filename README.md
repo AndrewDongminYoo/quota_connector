@@ -14,8 +14,8 @@ That interval matches the Codex capture cadence, which gives both providers the 
 The Claude status-line passthrough sends only the normalized quota input to the connector and forwards the original JSON to the existing renderer byte-for-byte.
 Connector failures and a 250ms connector timeout do not change the renderer input or the passthrough exit code.
 
-The repository does not install the adapter or edit Claude settings automatically.
-The milestone does not start a background daemon, call provider or relay APIs, send notifications, or include mobile UI.
+The repository does not install the adapter, the notifier schedule, or edit Claude settings automatically.
+The milestone does not start a background daemon, call provider or relay APIs, deliver anything off this machine, or include mobile UI.
 
 ## Verify locally
 
@@ -104,6 +104,46 @@ Rollback restores the original renderer command without deleting the installed b
   }
 }
 ```
+
+## Notify on a quota re-issue
+
+The notifier turns the re-issues above into desktop notifications, announcing each one once rather than on every tick of a schedule:
+
+```sh
+quota_connector notify-quota-reissues --json --database /absolute/path/to/quota.sqlite3
+```
+
+It answers with what it did, for example `{"accepted":true,"backfilled":false,"recorded":1,"delivered":1,"failed":0}`.
+
+The first run against a database that already holds history records every existing re-issue and delivers nothing, because otherwise it would put one banner on screen per historical event.
+`backfilled` is true for exactly that run.
+
+A re-issue is announced at most once.
+The row is written before delivery is attempted and stays there when delivery fails, because a notifier that retries a failed delivery every five minutes is worse than one that misses an event.
+`delivered` in `quota_reissue_notifications` records which of the two happened.
+
+Scheduling is a manual step, like the status-line activation above.
+A LaunchAgent under `$HOME/Library/LaunchAgents/`, matching the Codex capture cadence:
+
+```xml
+<key>ProgramArguments</key>
+<array>
+  <string>/absolute/path/to/bundle/bin/quota_connector</string>
+  <string>notify-quota-reissues</string>
+  <string>--json</string>
+  <string>--database</string>
+  <string>/absolute/path/to/quota.sqlite3</string>
+</array>
+<key>StartInterval</key>
+<integer>300</integer>
+```
+
+Three limits of the delivery path are worth knowing before relying on it:
+
+- The notification is attributed to Script Editor, because `osascript` carries no bundle identifier of its own. Turning off Script Editor notifications silences this connector along with every other script on the machine.
+- An active Focus mode suppresses the banner, and the notifier cannot detect that.
+- The `presented` column of the macOS notification database does not report whether a banner appeared, so nothing here proves a notification reached your eyes.
+
 
 ## Measured behavior
 

@@ -1,0 +1,55 @@
+# Quota Re-Issue Notifier Verification
+
+## Scope
+
+This note records how the notifier specified in `docs/specs/2026-09-03-quota-reissue-notifier.md` was verified on 2026-09-03.
+It excludes quota percentages, reset timestamps, session data, and working paths.
+
+## Delivery reaches Notification Center from a LaunchAgent
+
+The load-bearing unknown was whether a scheduled job can deliver at all, because the job runs in the GUI domain with `PATH` reduced to `/usr/bin:/bin:/usr/sbin:/sbin`.
+
+A throwaway LaunchAgent carrying exactly that `PATH` ran `osascript` once and exited 0, and the macOS notification database recorded a matching entry at 13:01:38 KST.
+The agent was booted out afterwards and the scheduled Codex capture job was confirmed unaffected.
+
+## The exit code is not the delivery
+
+`osascript` exits 0 whether or not anything appears, so the exit code alone would have been a vacuous pass.
+Two further facts came out of reading the notification database rather than trusting that code:
+
+- The `presented` column is `0` for all 32 records the database held, including notifications from Chrome, Codex, and Warp. It does not report whether a banner appeared, so nothing available here proves a notification reached the operator's eyes.
+- The database write is asynchronous. A check two seconds after a delivery found nothing and looked like a failure; the same query found both records shortly afterwards. A delivery check that reads immediately will report a false negative.
+
+The Work focus mode was active throughout, which suppresses banners and which the notifier cannot detect.
+
+## Behavior against real stored data
+
+A copy of the live database was used so the operator's own state stayed untouched, which was confirmed by listing its tables afterwards.
+
+| Run | Result |
+| --- | --- |
+| First run against existing history | `backfilled: true`, 16 recorded, 0 delivered |
+| Second run with nothing new | 0 recorded, 0 delivered |
+| Two rows released, third run | 2 recorded, 2 delivered |
+
+The 16 backfilled rows were 13 Claude five-hour, 1 Claude seven-day, and 2 Codex primary re-issues, which matches the counts `inspect-resets` reports for the same database.
+The two released rows produced two notification records at 13:13:16 KST, which is the full path from stored observation to Notification Center through the built CLI bundle.
+
+## The tests discriminate
+
+The suite went red before the implementation existed, but a compile error is weak evidence that the assertions check anything.
+Replacing `INSERT OR IGNORE` with `INSERT OR REPLACE` in the claim statement, which defeats deduplication while leaving everything else intact, failed four of the nine tests.
+The original statement was restored and the suite passed again.
+
+## Gates
+
+`dart analyze` and `dart test -j 1` passed for `apps/connector` at 65 tests, `dart analyze` and `dart test` passed for `packages/quota_core`, and cspell passed over every changed file.
+
+`dart format --output=none --set-exit-if-changed` initially reported a change and was misread as passing, because `$?` after a pipe is the exit code of `tail` rather than of the formatter.
+Re-running it without a pipe returned 1, the formatter was applied, and the re-check returned 0.
+
+## Not deployed
+
+The notifier schedule was not installed.
+The installed CLI bundle still carries the 12:10 KST build from the version-probe timeout split, so the scheduled Codex capture is undisturbed and the notifier does not yet run on its own.
+Installing it means adding a LaunchAgent, which `AGENTS.md` keeps as a manual step; `README.md` carries the plist fragment.

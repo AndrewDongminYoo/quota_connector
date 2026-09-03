@@ -1,6 +1,7 @@
 agentcat
 coalescible
 HMAC
+osascript
 pinact
 statusline
 unixepoch
