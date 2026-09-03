@@ -1,0 +1,24 @@
+name: quota_mobile
+description: Reads the connector's exported quota state.
+publish_to: none
+version: 0.1.0-dev.0
+
+# Deliberately not a member of the root pub workspace. The app reads the
+# exported JSON document rather than any package in it, so membership would buy
+# nothing and would put Flutter SDK packages into the one lockfile the
+# connector's own CI resolves.
+
+environment:
+  sdk: ^3.13.0
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
