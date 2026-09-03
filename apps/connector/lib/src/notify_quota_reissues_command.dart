@@ -58,22 +58,23 @@ final class NotifyQuotaReissuesCommand {
     try {
       database.execute('PRAGMA busy_timeout = 100');
 
-      // An empty table on a database that already holds history would put one
-      // banner on screen per historical re-issue. The first run therefore
-      // remembers everything it found and announces none of it.
-      final backfilling = !tableExists(database, 'quota_reissue_notifications');
-      database.execute('''
-        CREATE TABLE IF NOT EXISTS quota_reissue_notifications (
-          provider TEXT NOT NULL,
-          window_key TEXT NOT NULL,
-          observed_at_ms INTEGER NOT NULL,
-          notified_at_ms INTEGER NOT NULL,
-          delivered INTEGER NOT NULL CHECK (delivered IN (0, 1)),
-          PRIMARY KEY (provider, window_key, observed_at_ms)
-        )
-      ''');
-
       final notifiedAtMs = _clock().toUtc().millisecondsSinceEpoch;
+
+      // An existing table on a database that already holds history would put
+      // one banner on screen per historical re-issue, so the first run
+      // remembers everything it found and announces none of it.
+      //
+      // Creating the table and filling it share one transaction, which is what
+      // makes the table's existence a sound record of "the backfill finished".
+      // As two statements a run could die between them, and the next run would
+      // read the empty table as an established one and announce the whole
+      // history. Emptiness cannot stand in for that either: a first run that
+      // found no re-issues leaves the table empty, and treating that as
+      // unfinished would swallow the first real re-issue instead.
+      if (!tableExists(database, 'quota_reissue_notifications')) {
+        return _backfill(database, reissues, notifiedAtMs);
+      }
+
       var recorded = 0;
       var delivered = 0;
       var failed = 0;
@@ -83,9 +84,6 @@ final class NotifyQuotaReissuesCommand {
           continue;
         }
         recorded++;
-        if (backfilling) {
-          continue;
-        }
         // The row is already written, and a failed delivery does not remove
         // it. At-most-once is the right guarantee here, because a notifier
         // that retries every five minutes is worse than one that misses an
@@ -99,7 +97,7 @@ final class NotifyQuotaReissuesCommand {
       }
 
       return NotifyQuotaReissuesCommandResult.success(
-        backfilled: backfilling,
+        backfilled: false,
         recorded: recorded,
         delivered: delivered,
         failed: failed,
@@ -107,6 +105,43 @@ final class NotifyQuotaReissuesCommand {
     } finally {
       database.close();
     }
+  }
+}
+
+/// Records history without announcing it, in one transaction with the table.
+NotifyQuotaReissuesCommandResult _backfill(
+  Database database,
+  List<_Reissue> reissues,
+  int notifiedAtMs,
+) {
+  database.execute('BEGIN');
+  try {
+    database.execute('''
+      CREATE TABLE quota_reissue_notifications (
+        provider TEXT NOT NULL,
+        window_key TEXT NOT NULL,
+        observed_at_ms INTEGER NOT NULL,
+        notified_at_ms INTEGER NOT NULL,
+        delivered INTEGER NOT NULL CHECK (delivered IN (0, 1)),
+        PRIMARY KEY (provider, window_key, observed_at_ms)
+      )
+    ''');
+    var recorded = 0;
+    for (final reissue in reissues) {
+      if (_claim(database, reissue, notifiedAtMs)) {
+        recorded++;
+      }
+    }
+    database.execute('COMMIT');
+    return NotifyQuotaReissuesCommandResult.success(
+      backfilled: true,
+      recorded: recorded,
+      delivered: 0,
+      failed: 0,
+    );
+  } on Object {
+    database.execute('ROLLBACK');
+    rethrow;
   }
 }
 
@@ -192,12 +227,17 @@ String _earlySuffix(Map<String, Object?> event) {
       : '';
 }
 
-/// Trims the trailing zero a stored percentage carries as a SQLite real.
+/// Renders a stored percentage the way the provider reports it.
+///
+/// A SQLite real carries float noise that would reach the screen unrounded:
+/// the live database holds `56.00000000000001` for one real Claude re-issue.
+/// The providers report at most one decimal place, so rounding there loses
+/// nothing, and a trailing `.0` is dropped.
 String _percent(Object? value) {
-  final number = (value! as num).toDouble();
-  final text = number == number.roundToDouble()
-      ? number.round().toString()
-      : number.toString();
+  final rounded = ((value! as num).toDouble() * 10).round() / 10;
+  final text = rounded == rounded.roundToDouble()
+      ? rounded.round().toString()
+      : rounded.toStringAsFixed(1);
   return '$text%';
 }
 

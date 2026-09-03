@@ -41,9 +41,17 @@ The suite went red before the implementation existed, but a compile error is wea
 Replacing `INSERT OR IGNORE` with `INSERT OR REPLACE` in the claim statement, which defeats deduplication while leaving everything else intact, failed four of the nine tests.
 The original statement was restored and the suite passed again.
 
+## Two defects that the first round of gates missed
+
+A review pass after the implementation was green found both, and neither could have been caught by the suite as written.
+
+**A percentage reached the notification text unrounded.** The live database stores `56.00000000000001` for one real Claude five-hour re-issue, and the first renderer dropped a trailing zero without rounding, so that banner would have read `56.00000000000001%`. Every fixture used values that format cleanly, and the only real deliveries exercised were two Codex rows at 45 and 0, so nothing in the run touched the failing shape. The renderer now rounds to one decimal place, and the exact stored value is a test case.
+
+**The first-run test keyed on the table existing rather than on the backfill having finished.** Creating the table and filling it were two statements, so a run that died between them left the table present and empty and the next run would have announced the whole history. Making the predicate "the table holds no rows" fixes that and introduces a worse bug, caught by an existing test: a first run that finds no re-issues also leaves the table empty, so the first real re-issue would be swallowed. The two statements now share one transaction, which makes the table's existence a sound record and leaves both behaviors correct.
+
 ## Gates
 
-`dart analyze` and `dart test -j 1` passed for `apps/connector` at 65 tests, `dart analyze` and `dart test` passed for `packages/quota_core`, and cspell passed over every changed file.
+`dart analyze` and `dart test -j 1` passed for `apps/connector` at 69 tests, `dart analyze` and `dart test` passed for `packages/quota_core`, and cspell passed over all 56 tracked files, which is how CI runs it. The first round had checked only the changed Markdown, so the new Dart files were never scanned.
 
 `dart format --output=none --set-exit-if-changed` initially reported a change and was misread as passing, because `$?` after a pipe is the exit code of `tail` rather than of the formatter.
 Re-running it without a pipe returned 1, the formatter was applied, and the re-check returned 0.

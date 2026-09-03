@@ -235,6 +235,125 @@ void main() {
     expect(text, isNot(contains(temporaryDirectory.path)));
   });
 
+  test('rounds a percentage that carries float noise', () async {
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    _insertClaudeReissue(database);
+    database.close();
+
+    await _run(_RecordingDelivery(), databasePath);
+
+    // The live database stores this exact value for a real Claude re-issue,
+    // and an unrounded render would put 56.00000000000001% on the screen.
+    final reopened = sqlite3.open(databasePath);
+    _insertClaudeRow(
+      reopened,
+      observedAt: '2026-08-31T10:35:00Z',
+      fiveHourUsed: 56.00000000000001,
+      fiveHourResetsAt: '2026-08-31T10:45:00Z',
+      sevenDayUsed: 43,
+      sevenDayResetsAt: '2026-09-04T12:00:00Z',
+    );
+    _insertClaudeRow(
+      reopened,
+      observedAt: '2026-08-31T10:40:00Z',
+      fiveHourUsed: 1,
+      fiveHourResetsAt: '2026-08-31T15:45:00Z',
+      sevenDayUsed: 43,
+      sevenDayResetsAt: '2026-09-04T12:00:00Z',
+    );
+    reopened.close();
+
+    final delivery = _RecordingDelivery();
+    await _run(delivery, databasePath);
+
+    expect(delivery.messages.single.body, contains('56%'));
+    expect(delivery.messages.single.body, isNot(contains('56.0')));
+  });
+
+  test('keeps one decimal place on a fractional percentage', () async {
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    _insertClaudeReissue(database);
+    database.close();
+
+    await _run(_RecordingDelivery(), databasePath);
+
+    final reopened = sqlite3.open(databasePath);
+    _insertClaudeReissue(
+      reopened,
+      beforeObservedAt: '2026-08-31T10:35:00Z',
+      afterObservedAt: '2026-08-31T10:40:00Z',
+      beforeResetsAt: '2026-08-31T10:45:00Z',
+      afterResetsAt: '2026-08-31T15:45:00Z',
+    );
+    reopened.close();
+
+    final delivery = _RecordingDelivery();
+    await _run(delivery, databasePath);
+
+    expect(delivery.messages.single.body, contains('72.5%'));
+  });
+
+  test('creates the table and its rows in one transaction', () async {
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    _insertClaudeReissue(database);
+    database.close();
+
+    final result = await _run(_RecordingDelivery(), databasePath);
+    expect(result.payload['backfilled'], true);
+
+    // The table's existence is what later runs read as "the backfill
+    // finished", so it must never appear without the rows it recorded.
+    final reopened = sqlite3.open(databasePath);
+    final rows = reopened.select(
+      'SELECT provider, window_key FROM quota_reissue_notifications',
+    );
+    reopened.close();
+    expect(rows, hasLength(1));
+    expect(rows.single['window_key'], 'fiveHour');
+  });
+
+  test('delivers the first re-issue after a backfill found none', () async {
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    // One observation cannot form a re-issue, so the backfill records nothing
+    // and leaves the table empty. The next re-issue is still the first real
+    // one and has to be announced rather than swallowed.
+    _insertClaudeRow(
+      database,
+      observedAt: '2026-08-31T00:00:00Z',
+      fiveHourUsed: 72.5,
+      fiveHourResetsAt: '2026-08-31T05:40:00Z',
+      sevenDayUsed: 43,
+      sevenDayResetsAt: '2026-09-04T12:00:00Z',
+    );
+    database.close();
+
+    final first = await _run(_RecordingDelivery(), databasePath);
+    expect(first.payload['backfilled'], true);
+    expect(first.payload['recorded'], 0);
+
+    final reopened = sqlite3.open(databasePath);
+    _insertClaudeRow(
+      reopened,
+      observedAt: '2026-08-31T00:05:00Z',
+      fiveHourUsed: 3,
+      fiveHourResetsAt: '2026-08-31T10:45:00Z',
+      sevenDayUsed: 43,
+      sevenDayResetsAt: '2026-09-04T12:00:00Z',
+    );
+    reopened.close();
+
+    final delivery = _RecordingDelivery();
+    final second = await _run(delivery, databasePath);
+
+    expect(second.payload['backfilled'], false);
+    expect(second.payload['delivered'], 1);
+    expect(delivery.messages, hasLength(1));
+  });
+
   test('rejects a relative database path', () async {
     final result = await _run(_RecordingDelivery(), 'relative/quota.sqlite');
 

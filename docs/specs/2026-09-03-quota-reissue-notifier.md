@@ -2,7 +2,7 @@
 
 ## Status
 
-Specified on 2026-09-03. Not implemented.
+Approved on 2026-09-03 as the first delivery that surfaces stored state to the operator.
 
 Both earlier spikes list alerts and notification threshold calculation as non-goals, and `AGENTS.md` defers them until a separately approved task requires them.
 The operator's request to make product progress on 2026-09-03 is that approval, and it covers local delivery only.
@@ -58,7 +58,7 @@ A delivery failure is recorded and does not stop the remaining notifications.
 Add one table to the existing database, alongside the two independent stores already there:
 
 ```sql
-CREATE TABLE IF NOT EXISTS quota_reissue_notifications (
+CREATE TABLE quota_reissue_notifications (
   provider TEXT NOT NULL,
   window_key TEXT NOT NULL,
   observed_at_ms INTEGER NOT NULL,
@@ -84,9 +84,14 @@ An empty table on a database that already holds history would deliver one notifi
 The first run therefore records every existing re-issue as already handled, with `delivered` set to `0`, and delivers nothing.
 Only re-issues observed after that first run reach the operator.
 
+The table's existence is what later runs read as "the backfill finished", so creating it and filling it share one transaction.
+As two statements a run could die between them and the next run would read the empty table as an established one, which is the burst this section exists to prevent.
+Emptiness cannot stand in for the test either: a first run that finds no re-issues leaves the table empty, and treating that as unfinished would swallow the first real re-issue instead.
+
 ## Privacy
 
-The notification text carries the provider name, the window name, the used percentage, and the reset time.
+The notification text carries the provider name, the window name, and the used percentage rounded to one decimal place.
+A stored percentage is a SQLite real that carries float noise, so it is rounded rather than printed: the live database holds `56.00000000000001` for one real Claude re-issue.
 It carries no session key, no database path, no working path, and no raw provider payload, which matches the contract the rest of the connector already holds.
 
 ## Non-goals
@@ -101,4 +106,6 @@ Threshold crossing notifications, push or relay delivery, mobile UI, a persisten
 4. A test proves a delivery failure still writes its row, is reported, and does not stop the remaining notifications.
 5. A test proves the command reads a database holding one provider's tables alone without failing.
 6. A test proves the notification text contains no session key and no filesystem path.
-7. The command changes no file under `~/.claude` or `~/.codex`.
+7. A test proves a percentage carrying float noise renders rounded.
+8. A test proves a re-issue arriving after a backfill that recorded nothing is still announced.
+9. The command changes no file under `~/.claude` or `~/.codex`.
