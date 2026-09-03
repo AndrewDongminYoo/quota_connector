@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:quota_connector/src/capture_codex_rate_limits_command.dart';
+import 'package:quota_connector/src/export_state_command.dart';
 import 'package:quota_connector/src/ingest_claude_statusline_command.dart';
 import 'package:quota_connector/src/inspect_latest_command.dart';
 import 'package:quota_connector/src/inspect_resets_command.dart';
@@ -45,6 +46,13 @@ Future<void> main(List<String> arguments) async {
     final result = await const NotifyQuotaReissuesCommand().run(
       arguments.skip(1).toList(),
     );
+    stdout.writeln(jsonEncode(result.payload));
+    exitCode = result.exitCode;
+    return;
+  }
+
+  if (arguments.isNotEmpty && arguments.first == 'export-state') {
+    final result = const ExportStateCommand().run(arguments.skip(1).toList());
     stdout.writeln(jsonEncode(result.payload));
     exitCode = result.exitCode;
     return;
