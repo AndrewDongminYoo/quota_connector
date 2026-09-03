@@ -1,6 +1,7 @@
 agentcat
 coalescible
 CODESIGNING
+Cowork
 dongminyu
 HMAC
 lookback
@@ -9,5 +10,6 @@ osascript
 pinact
 quotaconnector
 statusline
+Statuspage
 subosito
 unixepoch

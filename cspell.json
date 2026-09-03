@@ -50,5 +50,8 @@
     "apps/mobile/ios/Runner/Base.lproj/**",
     "apps/mobile/ios/Runner/Assets.xcassets/**"
   ],
-  "words": []
+  "words": [],
+  "ignoreRegExpList": [
+    "/\\b[0-9A-Z]{26}\\b/g"
+  ]
 }
