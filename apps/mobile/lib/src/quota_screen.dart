@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'push_alerts_setup_card.dart';
+import 'push_registration.dart';
 import 'quota_state.dart';
 import 'quota_state_source.dart';
 
@@ -9,10 +11,16 @@ import 'quota_state_source.dart';
 /// trusted is saying when it is out of date, because a file-reading client
 /// cannot tell a quiet Mac from a broken one by looking at the numbers.
 class QuotaScreen extends StatefulWidget {
-  const QuotaScreen({required this.source, this.clock, super.key});
+  const QuotaScreen({
+    required this.source,
+    this.clock,
+    this.pushRegistrationClient,
+    super.key,
+  });
 
   final QuotaStateSource source;
   final DateTime Function()? clock;
+  final PushRegistrationClient? pushRegistrationClient;
 
   @override
   State<QuotaScreen> createState() => _QuotaScreenState();
@@ -72,6 +80,8 @@ class _QuotaScreenState extends State<QuotaScreen> {
     return ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        if (widget.pushRegistrationClient case final client?)
+          PushAlertsSetupCard(client: client),
         if (load.absent)
           const _Notice(
             icon: Icons.inbox_outlined,

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'src/push_registration.dart';
 import 'src/quota_screen.dart';
 import 'src/quota_state_source.dart';
 
@@ -8,7 +9,12 @@ import 'src/quota_state_source.dart';
 const quotaStateFilename = 'quota-state.json';
 
 void main() {
-  runApp(QuotaApp(source: FileQuotaStateSource(_documentPath)));
+  runApp(
+    QuotaApp(
+      source: FileQuotaStateSource(_documentPath),
+      pushRegistrationClient: const MethodChannelPushRegistrationClient(),
+    ),
+  );
 }
 
 /// Where the document lives until the iCloud container exists.
@@ -27,9 +33,14 @@ Future<String> _documentPath() async {
 /// SQLite database: the boundary classification and the projection are settled
 /// on the Mac so this app never re-derives them.
 class QuotaApp extends StatelessWidget {
-  const QuotaApp({required this.source, super.key});
+  const QuotaApp({
+    required this.source,
+    this.pushRegistrationClient,
+    super.key,
+  });
 
   final QuotaStateSource source;
+  final PushRegistrationClient? pushRegistrationClient;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +49,10 @@ class QuotaApp extends StatelessWidget {
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
       ),
-      home: QuotaScreen(source: source),
+      home: QuotaScreen(
+        source: source,
+        pushRegistrationClient: pushRegistrationClient,
+      ),
     );
   }
 }

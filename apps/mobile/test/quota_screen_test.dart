@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:quota_mobile/src/push_registration.dart';
 import 'package:quota_mobile/src/quota_screen.dart';
 import 'package:quota_mobile/src/quota_state_source.dart';
 
@@ -275,22 +276,49 @@ void main() {
 
     expect(find.textContaining('could not be read'), findsOneWidget);
   });
+
+  testWidgets(
+    'keeps quota rendering when the outage alert section is present',
+    (tester) async {
+      await _pump(
+        tester,
+        _source(_encode(_document())),
+        pushRegistrationClient: _FakePushRegistrationClient(),
+      );
+
+      expect(find.text('Outage alerts'), findsOneWidget);
+      expect(find.text('fiveHour'), findsOneWidget);
+      expect(find.text('48%'), findsOneWidget);
+    },
+  );
 }
 
 Future<void> _pump(
   WidgetTester tester,
   QuotaStateSource source, {
   DateTime? now,
+  PushRegistrationClient? pushRegistrationClient,
 }) async {
   await tester.pumpWidget(
     MaterialApp(
       home: QuotaScreen(
         source: source,
         clock: () => now ?? DateTime.parse('2026-09-03T05:22:00.000Z'),
+        pushRegistrationClient: pushRegistrationClient,
       ),
     ),
   );
   await tester.pumpAndSettle();
+}
+
+final class _FakePushRegistrationClient implements PushRegistrationClient {
+  @override
+  Future<PushRegistrationState> enable() async =>
+      const PushRegistrationState.unavailable();
+
+  @override
+  Future<PushRegistrationState> getStatus() async =>
+      const PushRegistrationState.unavailable();
 }
 
 /// Serves one document, or nothing when [contents] is null.
