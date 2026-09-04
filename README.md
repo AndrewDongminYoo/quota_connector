@@ -15,14 +15,19 @@ The Claude status-line passthrough sends only the normalized quota input to the 
 Connector failures and a 250ms connector timeout do not change the renderer input or the passthrough exit code.
 
 The repository does not install the adapter, the notifier schedule, the export schedule, or edit Claude settings automatically.
-The milestone does not start a background daemon, call provider or relay APIs for quota, or include mobile UI beyond the state screen.
+The milestone does not start a background daemon or call provider or relay APIs for quota.
+The mobile client includes the state screen and an outage-alert setup action.
 
-The only connector-created data that can leave this machine is the interpreted quota summary that `export-state` writes to a path you choose for a client on another device.
-The installation secret and every session key stay in the database, so that summary is an aggregate rather than the stored rows.
+`export-state` writes the interpreted quota summary to a path that the operator chooses for a client on another device.
+After the monitor claims a provider transition, it sends one grouped APNs alert that contains provider transition text.
+The installation secret and every session key stay in the database.
+The monitor does not put a device token, signing material, APNs response body, or local path in SQLite or JSON output.
 
-The connector makes exactly one kind of network request of its own: `capture-provider-status` fetches `https://status.openai.com/api/v2/components.json` and `https://status.claude.com/api/v2/components.json`, anonymously, every five minutes when scheduled.
-The request carries no credential, no cookie, no identifier, and no header beyond what `dart:io` sends on every request.
-Nothing about this installation reaches either host.
+The connector makes two kinds of network request of its own.
+`capture-provider-status` fetches `https://status.openai.com/api/v2/components.json` and `https://status.claude.com/api/v2/components.json`, anonymously, every five minutes when scheduled.
+These status-feed requests carry no credential, cookie, identifier, or header beyond what `dart:io` sends on every request.
+Nothing about this installation reaches either status host.
+`monitor-provider-status` sends one APNs request only after it claims one or more provider transitions.
 
 ## Verify locally
 
@@ -222,6 +227,47 @@ Use a fourth LaunchAgent with the same cadence:
 <key>StartInterval</key>
 <integer>300</integer>
 ```
+
+## Monitor provider status alerts
+
+Schedule provider-status capture every five minutes.
+Run `monitor-provider-status` after each capture.
+The repository documents this order but does not install or replace a LaunchAgent.
+
+Use this command:
+
+```sh
+quota_connector monitor-provider-status --json --database <absolute path> [--registration-file <absolute path>]
+```
+
+The production monitor follows this sequence:
+
+```plaintext
+capture provider status every five minutes
+preview fresh transitions and apply silent baselines
+stop without reading registration or Keychain when no transition is pending
+read push-registration.json and APNs credentials only when a transition is pending
+re-read current provider status and claim all current provider transitions in one grouped attempt
+send one grouped APNs alert
+```
+
+The production monitor finds `push-registration.json` in the private iCloud container.
+Local development and tests can use `--registration-file` with an explicit registration document.
+Production scheduling does not use the override.
+The command does not print the resolved registration path.
+
+The monitor claims all current provider transitions in one grouped attempt before it starts an APNs request.
+The grouped attempt has at most one send attempt.
+The monitor does not retry a failed attempt.
+At-most-once attempts do not guarantee that APNs accepts, delivers, displays, or preserves an alert.
+
+Status-feed failures and local capture failures never trigger an outage alert.
+Only a fresh provider-status snapshot with incident evidence can open an incident transition.
+Failed, stale, and missing-only polls cannot create an outage alert.
+A degraded poll can create an outage alert only when it includes an actual non-operational watched component.
+
+Apple capability activation, APNs key creation, Keychain import, LaunchAgent replacement, and physical-device installation are separate manually approved operations.
+The repository does not perform these operations automatically.
 
 ## Measured behavior
 

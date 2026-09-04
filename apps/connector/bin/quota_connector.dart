@@ -7,6 +7,7 @@ import 'package:quota_connector/src/export_state_command.dart';
 import 'package:quota_connector/src/ingest_claude_statusline_command.dart';
 import 'package:quota_connector/src/inspect_latest_command.dart';
 import 'package:quota_connector/src/inspect_resets_command.dart';
+import 'package:quota_connector/src/monitor_provider_status_command.dart';
 import 'package:quota_connector/src/notify_quota_reissues_command.dart';
 
 Future<void> main(List<String> arguments) async {
@@ -61,6 +62,15 @@ Future<void> main(List<String> arguments) async {
 
   if (arguments.isNotEmpty && arguments.first == 'capture-provider-status') {
     final result = await CaptureProviderStatusCommand().run(
+      arguments.skip(1).toList(),
+    );
+    stdout.writeln(jsonEncode(result.payload));
+    exitCode = result.exitCode;
+    return;
+  }
+
+  if (arguments.isNotEmpty && arguments.first == 'monitor-provider-status') {
+    final result = await MonitorProviderStatusCommand().run(
       arguments.skip(1).toList(),
     );
     stdout.writeln(jsonEncode(result.payload));
