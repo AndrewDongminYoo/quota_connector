@@ -5,7 +5,7 @@ import 'dart:convert';
 /// The document is a contract with a version, and rendering an unknown one
 /// would mean guessing at quota state. A confident wrong number is worse than
 /// an admitted gap, so an unrecognised version is refused instead.
-const supportedSchemaVersion = 1;
+const supportedSchemaVersion = 2;
 
 /// How old a document may be before it stops describing the present.
 ///
@@ -101,6 +101,7 @@ final class QuotaProvider {
     required this.provider,
     required this.observedAt,
     required this.capture,
+    required this.service,
     required this.windows,
   });
 
@@ -113,15 +114,23 @@ final class QuotaProvider {
   /// its observation time alone.
   final QuotaCapture? capture;
 
+  /// The provider's published status, or null when no poll was recorded.
+  ///
+  /// The Mac reads this value from the provider's public status page.
+  /// The value helps attribute a failed capture to the provider or the Mac.
+  final QuotaService? service;
+
   final List<QuotaWindow> windows;
 
   static QuotaProvider _parse(Object? value) {
     final entry = _asMap(value, 'provider');
     final capture = entry['capture'];
+    final service = entry['service'];
     return QuotaProvider(
       provider: _requiredString(entry, 'provider'),
       observedAt: _requiredTimestamp(entry, 'observedAt'),
       capture: capture == null ? null : QuotaCapture._parse(capture),
+      service: service == null ? null : QuotaService._parse(service),
       windows: _requiredList(
         entry,
         'windows',
@@ -146,6 +155,60 @@ final class QuotaCapture {
     return QuotaCapture(
       status: _requiredString(entry, 'status'),
       error: _optionalString(entry, 'error'),
+    );
+  }
+}
+
+/// The provider status for the components that this connector uses.
+final class QuotaService {
+  const QuotaService({
+    required this.observedAt,
+    required this.poll,
+    required this.components,
+  });
+
+  final DateTime observedAt;
+
+  /// Whether the poll worked, in the same shape as [QuotaCapture].
+  final QuotaCapture poll;
+
+  final List<QuotaComponent> components;
+
+  /// The status poll runs on its own schedule and can become stale alone.
+  bool isStaleAt(DateTime now) =>
+      now.difference(observedAt) > stalenessThreshold;
+
+  Iterable<QuotaComponent> get troubled =>
+      components.where((component) => !component.isOperational);
+
+  static QuotaService _parse(Object? value) {
+    final entry = _asMap(value, 'service');
+    return QuotaService(
+      observedAt: _requiredTimestamp(entry, 'observedAt'),
+      poll: QuotaCapture._parse(entry['poll']),
+      components: _requiredList(
+        entry,
+        'components',
+      ).map(QuotaComponent._parse).toList(growable: false),
+    );
+  }
+}
+
+final class QuotaComponent {
+  const QuotaComponent({required this.name, required this.status});
+
+  final String name;
+
+  /// The provider's own status value, shown without remapping.
+  final String status;
+
+  bool get isOperational => status == 'operational';
+
+  static QuotaComponent _parse(Object? value) {
+    final entry = _asMap(value, 'component');
+    return QuotaComponent(
+      name: _requiredString(entry, 'name'),
+      status: _requiredString(entry, 'status'),
     );
   }
 }

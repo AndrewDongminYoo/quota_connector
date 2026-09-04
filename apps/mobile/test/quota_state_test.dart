@@ -7,7 +7,7 @@ void main() {
   test('parses a document into its providers and windows', () {
     final state = QuotaState.parse(_encode(_document()));
 
-    expect(state.schemaVersion, 1);
+    expect(state.schemaVersion, 2);
     expect(state.generatedAt, DateTime.parse('2026-09-03T05:20:00.000Z'));
     expect(state.providers.map((p) => p.provider), ['claude', 'codex']);
 
@@ -28,16 +28,80 @@ void main() {
   });
 
   test('refuses a schema version it does not know', () {
-    final document = _document()..['schemaVersion'] = 2;
+    final document = _document()..['schemaVersion'] = 3;
 
     expect(
       () => QuotaState.parse(_encode(document)),
       throwsA(
         isA<UnsupportedQuotaSchema>()
-            .having((e) => e.documentVersion, 'documentVersion', 2)
-            .having((e) => e.supportedVersion, 'supportedVersion', 1),
+            .having((e) => e.documentVersion, 'documentVersion', 3)
+            .having((e) => e.supportedVersion, 'supportedVersion', 2),
       ),
     );
+  });
+
+  test('refuses the previous schema version', () {
+    final document = _document()..['schemaVersion'] = 1;
+
+    expect(
+      () => QuotaState.parse(_encode(document)),
+      throwsA(
+        isA<UnsupportedQuotaSchema>()
+            .having((error) => error.documentVersion, 'documentVersion', 1)
+            .having((error) => error.supportedVersion, 'supportedVersion', 2),
+      ),
+    );
+  });
+
+  test('parses service with its poll and components', () {
+    final document = _document();
+    (document['providers']! as List)[1]['service'] = {
+      'observedAt': '2026-09-03T05:15:00.000Z',
+      'poll': {'status': 'complete', 'error': null},
+      'components': [
+        {'name': 'Codex API', 'status': 'degraded_performance'},
+        {'name': 'CLI', 'status': 'operational'},
+      ],
+    };
+
+    final state = QuotaState.parse(_encode(document));
+    final service = state.providers[1].service!;
+
+    expect(service.observedAt, DateTime.parse('2026-09-03T05:15:00.000Z'));
+    expect(service.poll.isHealthy, isTrue);
+    expect(service.components.map((component) => component.name), [
+      'Codex API',
+      'CLI',
+    ]);
+    expect(service.components.first.isOperational, isFalse);
+    expect(service.components.last.isOperational, isTrue);
+    expect(
+      service.isStaleAt(DateTime.parse('2026-09-03T05:22:00.000Z')),
+      isFalse,
+    );
+    expect(
+      service.isStaleAt(DateTime.parse('2026-09-03T05:26:00.000Z')),
+      isTrue,
+    );
+  });
+
+  test('parses a null service', () {
+    final state = QuotaState.parse(_encode(_document()));
+
+    expect(state.providers.first.service, isNull);
+  });
+
+  test('rejects a service whose components lack a status', () {
+    final document = _document();
+    (document['providers']! as List)[1]['service'] = {
+      'observedAt': '2026-09-03T05:15:00.000Z',
+      'poll': {'status': 'complete', 'error': null},
+      'components': [
+        {'name': 'Codex API'},
+      ],
+    };
+
+    expect(() => QuotaState.parse(_encode(document)), throwsFormatException);
   });
 
   test('reports malformed JSON as unreadable', () {
@@ -132,13 +196,14 @@ Map<String, Object?> _firstWindow(Map<String, Object?> document) {
 Map<String, Object?> _document() {
   return jsonDecode(
     jsonEncode({
-      'schemaVersion': 1,
+      'schemaVersion': 2,
       'generatedAt': '2026-09-03T05:20:00.000Z',
       'providers': [
         {
           'provider': 'claude',
           'observedAt': '2026-09-03T05:13:55.000Z',
           'capture': null,
+          'service': null,
           'windows': [
             {
               'key': 'fiveHour',
@@ -157,6 +222,7 @@ Map<String, Object?> _document() {
           'provider': 'codex',
           'observedAt': '2026-09-03T05:13:55.000Z',
           'capture': {'status': 'complete', 'error': null},
+          'service': null,
           'windows': [
             {
               'key': 'codex_second:primary',
