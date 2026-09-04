@@ -528,6 +528,36 @@ void main() {
     },
   );
 
+  test('runs against a database holding the status tables alone', () async {
+    final databasePath = _defaultDatabasePath(temporaryDirectory.path);
+    await File(databasePath).parent.create(recursive: true);
+    final database = sqlite3.open(databasePath);
+    database.execute('''
+      CREATE TABLE provider_status_poll_attempts (
+        provider TEXT NOT NULL,
+        observed_at_ms INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        error_category TEXT,
+        PRIMARY KEY (provider, observed_at_ms)
+      )
+    ''');
+    database.execute('''
+      INSERT INTO provider_status_poll_attempts VALUES ('codex', 1, 'complete', NULL)
+    ''');
+    database.close();
+
+    final result = await _runCli([
+      'inspect-latest',
+      '--json',
+    ], homeDirectory: temporaryDirectory.path);
+
+    expect(result.exitCode, 0, reason: result.stderr);
+    expect(jsonDecode(result.stdout), {
+      'accepted': true,
+      'providers': {'claude': null, 'codex': null},
+    });
+  });
+
   test('requires the explicit JSON output flag', () async {
     final result = await _runCli(['inspect-latest']);
 

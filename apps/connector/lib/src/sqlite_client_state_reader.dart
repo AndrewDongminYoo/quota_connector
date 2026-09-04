@@ -30,7 +30,7 @@ const _minimumProjectionSamples = 3;
 /// advances its reset time on every capture so the countdown it implies never
 /// reaches zero. A client that re-derived any of this would get it wrong.
 final class SqliteClientStateReader {
-  const SqliteClientStateReader({this.schemaVersion = 1});
+  const SqliteClientStateReader({this.schemaVersion = 2});
 
   final int schemaVersion;
 
@@ -107,6 +107,7 @@ Iterable<Map<String, Object?>> _claudeProvider(Database database, int since) {
       // The status line writes observations directly, so Claude records no
       // capture attempts and a stale observation time is its only signal.
       'capture': null,
+      'service': _service(database, 'claude'),
       'windows': windows,
     },
   ];
@@ -160,6 +161,7 @@ Iterable<Map<String, Object?>> _codexProvider(Database database, int since) {
       'capture': capture == null
           ? null
           : {'status': capture.status, 'error': capture.error},
+      'service': _service(database, 'codex'),
       'windows': [for (final key in keys) _window(key, series[key]!)],
     },
   ];
@@ -184,6 +186,59 @@ _Capture? _latestCapture(Database database) {
     status: row['status'] as String,
     error: row['error_category'] as String?,
   );
+}
+
+// ------------------------------------------------------------------ service
+
+/// The latest status poll for a provider, or null when none was recorded.
+///
+/// Its observation time is independent of the provider's own, because the two
+/// jobs run on separate schedules and a client must be able to say the status
+/// is stale while the numbers are current.
+Map<String, Object?>? _service(Database database, String provider) {
+  if (!tableExists(database, 'provider_status_poll_attempts')) {
+    return null;
+  }
+  final attempts = database.select(
+    '''
+    SELECT observed_at_ms, status, error_category
+    FROM provider_status_poll_attempts
+    WHERE provider = ?
+    ORDER BY observed_at_ms DESC
+    LIMIT 1
+  ''',
+    [provider],
+  );
+  if (attempts.isEmpty) {
+    return null;
+  }
+  final attempt = attempts.single;
+  final status = attempt['status'] as String;
+  final error = attempt['error_category'] as String?;
+  if ((status == 'complete') != (error == null)) {
+    throw const FormatException('Stored poll status is inconsistent.');
+  }
+  final observedAtMs = attempt['observed_at_ms'] as int;
+  final components =
+      tableExists(database, 'provider_status_component_snapshots')
+      ? database.select(
+          '''
+          SELECT component_name, component_status
+          FROM provider_status_component_snapshots
+          WHERE provider = ? AND observed_at_ms = ?
+          ORDER BY component_name
+        ''',
+          [provider, observedAtMs],
+        )
+      : const <Row>[];
+  return {
+    'observedAt': _iso(observedAtMs),
+    'poll': {'status': status, 'error': error},
+    'components': [
+      for (final row in components)
+        {'name': row['component_name'], 'status': row['component_status']},
+    ],
+  };
 }
 
 // ----------------------------------------------------------------- windows

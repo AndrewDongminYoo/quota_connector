@@ -346,7 +346,7 @@ void main() {
     _run(databasePath, outputPath);
     final document = _document(outputPath);
 
-    expect(document['schemaVersion'], 1);
+    expect(document['schemaVersion'], 2);
     final generatedAt = document['generatedAt']! as String;
     expect(
       DateTime.parse(generatedAt).isUtc,
@@ -361,6 +361,131 @@ void main() {
     );
     final claude = (document['providers']! as List).single as Map;
     expect(claude['capture'], isNull, reason: 'Claude records no attempts');
+  });
+
+  test('carries the latest poll as service', () {
+    final database = sqlite3.open(databasePath);
+    _createCodexSchema(database);
+    _insertCodexWindow(
+      database,
+      observedAt: _minutesFromNow(-5),
+      usedPercent: 20,
+      resetsAt: _hoursFromNow(2),
+    );
+    _createStatusSchema(database);
+    final older = _minutesFromNow(-10).millisecondsSinceEpoch;
+    final latest = _minutesFromNow(-3).millisecondsSinceEpoch;
+    database.execute('''
+      INSERT INTO provider_status_poll_attempts
+        (provider, observed_at_ms, status, error_category)
+      VALUES ('codex', $older, 'failed', 'status_feed_unreachable'),
+             ('codex', $latest, 'complete', NULL)
+    ''');
+    database.execute('''
+      INSERT INTO provider_status_component_snapshots
+        (provider, observed_at_ms, component_name, component_status)
+      VALUES ('codex', $latest, 'Codex API', 'degraded_performance'),
+             ('codex', $latest, 'CLI', 'brownout')
+    ''');
+    database.close();
+
+    final document = _export(databasePath, outputPath);
+    final provider = _exportedProvider(document, 'codex');
+
+    expect(document['schemaVersion'], 2);
+    expect(provider['service'], {
+      'observedAt': DateTime.fromMillisecondsSinceEpoch(
+        latest,
+        isUtc: true,
+      ).toIso8601String(),
+      'poll': {'status': 'complete', 'error': null},
+      'components': [
+        {'name': 'CLI', 'status': 'brownout'},
+        {'name': 'Codex API', 'status': 'degraded_performance'},
+      ],
+    });
+  });
+
+  test('carries a failed poll with no components', () {
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    _climb(database, from: 10, to: 40, resetsAt: _hoursFromNow(2));
+    _createStatusSchema(database);
+    final at = _minutesFromNow(-3).millisecondsSinceEpoch;
+    database.execute('''
+      INSERT INTO provider_status_poll_attempts
+        (provider, observed_at_ms, status, error_category)
+      VALUES ('claude', $at, 'failed', 'status_feed_malformed')
+    ''');
+    database.close();
+
+    final provider = _exportedProvider(
+      _export(databasePath, outputPath),
+      'claude',
+    );
+
+    expect((provider['service']! as Map)['poll'], {
+      'status': 'failed',
+      'error': 'status_feed_malformed',
+    });
+    expect((provider['service']! as Map)['components'], isEmpty);
+  });
+
+  test('exports service as null without the status tables', () {
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    _climb(database, from: 10, to: 40, resetsAt: _hoursFromNow(2));
+    database.close();
+
+    final document = _export(databasePath, outputPath);
+
+    expect(document['schemaVersion'], 2);
+    expect(_exportedProvider(document, 'claude')['service'], isNull);
+  });
+
+  test('exports service as null for a provider with no poll rows', () {
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    _climb(database, from: 10, to: 40, resetsAt: _hoursFromNow(2));
+    _createStatusSchema(database);
+    database.close();
+
+    expect(
+      _exportedProvider(_export(databasePath, outputPath), 'claude')['service'],
+      isNull,
+    );
+  });
+
+  test('refuses an inconsistent stored poll', () {
+    final database = sqlite3.open(databasePath);
+    _createClaudeSchema(database);
+    _climb(database, from: 10, to: 40, resetsAt: _hoursFromNow(2));
+    // The CHECK constraint is deliberately left out so the reader's own guard
+    // is what is under test.
+    database.execute('''
+      CREATE TABLE provider_status_poll_attempts (
+        provider TEXT NOT NULL,
+        observed_at_ms INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        error_category TEXT,
+        PRIMARY KEY (provider, observed_at_ms)
+      )
+    ''');
+    database.execute('''
+      INSERT INTO provider_status_poll_attempts VALUES ('claude', 1, 'complete', 'x')
+    ''');
+    database.close();
+
+    final result = const ExportStateCommand().run([
+      '--json',
+      '--database',
+      databasePath,
+      '--output',
+      outputPath,
+    ]);
+
+    expect(result.exitCode, 1);
+    expect(File(outputPath).existsSync(), isFalse);
   });
 
   test('rejects a relative output path', () {
@@ -403,6 +528,49 @@ ExportStateCommandResult _run(String databasePath, String outputPath) {
 Map<String, Object?> _document(String outputPath) {
   return jsonDecode(File(outputPath).readAsStringSync())
       as Map<String, Object?>;
+}
+
+Map<String, Object?> _export(String databasePath, String outputPath) {
+  final result = _run(databasePath, outputPath);
+  expect(result.exitCode, 0, reason: 'export failed: ${result.payload}');
+  return _document(outputPath);
+}
+
+void _createStatusSchema(Database database) {
+  database.execute('''
+    CREATE TABLE IF NOT EXISTS provider_status_poll_attempts (
+      provider TEXT NOT NULL,
+      observed_at_ms INTEGER NOT NULL,
+      status TEXT NOT NULL
+        CHECK (status IN ('complete', 'degraded', 'failed')),
+      error_category TEXT,
+      PRIMARY KEY (provider, observed_at_ms),
+      CHECK (
+        (status = 'complete' AND error_category IS NULL)
+        OR (status IN ('degraded', 'failed') AND error_category IS NOT NULL)
+      )
+    )
+  ''');
+  database.execute('''
+    CREATE TABLE IF NOT EXISTS provider_status_component_snapshots (
+      provider TEXT NOT NULL,
+      observed_at_ms INTEGER NOT NULL,
+      component_name TEXT NOT NULL,
+      component_status TEXT NOT NULL,
+      PRIMARY KEY (provider, observed_at_ms, component_name)
+    )
+  ''');
+}
+
+Map<String, Object?> _exportedProvider(
+  Map<String, Object?> document,
+  String provider,
+) {
+  final providers = document['providers']! as List;
+  return providers
+      .cast<Map>()
+      .firstWhere((entry) => entry['provider'] == provider)
+      .cast<String, Object?>();
 }
 
 Map<String, Object?> _exportedWindow(
