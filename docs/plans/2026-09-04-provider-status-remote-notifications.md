@@ -1,5 +1,7 @@
 # Provider Status Remote Notifications Implementation Plan
 
+<!-- cspell:words pbxproj -->
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Deliver one APNs lock-screen alert when a watched provider enters an incident and one alert when that provider recovers.
