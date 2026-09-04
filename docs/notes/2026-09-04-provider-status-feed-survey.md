@@ -39,7 +39,8 @@ That simultaneity is worth recording on its own, because it is the kind of night
 
 ## The feeds are component-level, so a filter is possible
 
-Both are Atlassian Statuspage v2 and expose the same endpoints, so one adapter covers both.
+Both speak the Statuspage v2 shape, so one adapter covers both.
+Correction, 2026-09-04: only Claude's is Atlassian's implementation; OpenAI's omits `page` from `components.json`, answers 404 to `incidents/unresolved.json`, and drops nine components from `summary.json`, so the endpoints are not interchangeable. `docs/specs/2026-09-04-provider-status-capture.md` records the measurement.
 
 OpenAI reported 20 of 34 components degraded, including the ones this project depends on: `Codex API`, `CLI`, `Codex Web`, and `Codex in ChatGPT Desktop`.
 Claude reported 4 of 6 in partial outage: `claude.ai`, `Claude API (api.anthropic.com)`, `Claude Code`, and `Claude Cowork`.
