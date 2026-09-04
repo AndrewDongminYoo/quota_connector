@@ -163,6 +163,17 @@ class _ProviderCard extends StatelessWidget {
                 ),
               ),
             ],
+            if (_serviceLine(provider, now) case final line?) ...[
+              const SizedBox(height: 6),
+              Text(
+                line,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: _serviceLineIsSevere(provider, now)
+                      ? theme.colorScheme.error
+                      : null,
+                ),
+              ),
+            ],
             for (final window in provider.windows) ...[
               const SizedBox(height: 16),
               _WindowTile(window: window, now: now),
@@ -173,6 +184,50 @@ class _ProviderCard extends StatelessWidget {
     );
   }
 }
+
+/// Returns the one line that the provider status contributes.
+///
+/// The first matching rule wins.
+/// A stale poll takes priority because old component data does not describe the current state.
+/// A failed capture with operational components points to the Mac.
+String? _serviceLine(QuotaProvider provider, DateTime now) {
+  final service = provider.service;
+  if (service == null) {
+    return null;
+  }
+  if (service.isStaleAt(now)) {
+    return 'Provider status is ${_describeDuration(now.difference(service.observedAt))} old';
+  }
+  if (service.poll.status == 'failed') {
+    return 'Provider status could not be read: ${service.poll.error}';
+  }
+  final troubled = service.troubled.toList();
+  if (troubled.isNotEmpty) {
+    final named = troubled
+        .map((component) => '${component.name}: ${_spaced(component.status)}')
+        .join(', ');
+    return 'The provider reports $named';
+  }
+  final capture = provider.capture;
+  if (capture != null && !capture.isHealthy) {
+    return 'The provider reports no problem, so the failure is on this Mac';
+  }
+  return null;
+}
+
+/// Returns true when the service line reports a problem.
+bool _serviceLineIsSevere(QuotaProvider provider, DateTime now) {
+  final service = provider.service;
+  if (service == null) {
+    return false;
+  }
+  return service.isStaleAt(now) ||
+      service.poll.status == 'failed' ||
+      service.troubled.isNotEmpty;
+}
+
+/// Replaces underscores without mapping the provider's status value.
+String _spaced(String status) => status.replaceAll('_', ' ');
 
 class _WindowTile extends StatelessWidget {
   const _WindowTile({required this.window, required this.now});

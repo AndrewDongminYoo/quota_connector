@@ -113,6 +113,146 @@ void main() {
     expect(find.textContaining('stopped reporting'), findsNothing);
   });
 
+  testWidgets('names the degraded components', (tester) async {
+    final document = _document();
+    _codex(document)['capture'] = {
+      'status': 'failed',
+      'error': 'app_server_rate_limits_read_failed',
+    };
+    _codex(document)['service'] = _service(
+      components: [
+        {'name': 'Codex API', 'status': 'degraded_performance'},
+        {'name': 'CLI', 'status': 'operational'},
+      ],
+    );
+
+    await _pump(tester, _source(_encode(document)));
+
+    expect(
+      find.textContaining('Codex API: degraded performance'),
+      findsOneWidget,
+    );
+    expect(find.textContaining('CLI'), findsNothing);
+    expect(find.textContaining('failure is on this Mac'), findsNothing);
+  });
+
+  testWidgets('points at the Mac when the provider reports no problem', (
+    tester,
+  ) async {
+    final document = _document();
+    _codex(document)['capture'] = {
+      'status': 'failed',
+      'error': 'app_server_rate_limits_read_failed',
+    };
+    _codex(document)['service'] = _service(
+      components: [
+        {'name': 'Codex API', 'status': 'operational'},
+        {'name': 'CLI', 'status': 'operational'},
+      ],
+    );
+
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.textContaining('failure is on this Mac'), findsOneWidget);
+    expect(find.textContaining('Capture failing'), findsOneWidget);
+  });
+
+  testWidgets('says nothing when capture and provider are both fine', (
+    tester,
+  ) async {
+    final document = _document();
+    _codex(document)['service'] = _service(
+      components: [
+        {'name': 'Codex API', 'status': 'operational'},
+        {'name': 'CLI', 'status': 'operational'},
+      ],
+    );
+
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.textContaining('provider reports'), findsNothing);
+    expect(find.textContaining('Provider status'), findsNothing);
+  });
+
+  testWidgets('reports a failed status poll with its category', (tester) async {
+    final document = _document();
+    _codex(document)['service'] = _service(
+      poll: {'status': 'failed', 'error': 'status_feed_unreachable'},
+      components: [],
+    );
+
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.textContaining('could not be read'), findsOneWidget);
+    expect(find.textContaining('status_feed_unreachable'), findsOneWidget);
+  });
+
+  testWidgets('reports a stale status poll before anything else', (
+    tester,
+  ) async {
+    final document = _document();
+    _codex(document)['service'] = _service(
+      observedAt: '2026-09-03T04:00:00.000Z',
+      components: [
+        {'name': 'Codex API', 'status': 'major_outage'},
+      ],
+    );
+
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.textContaining('Provider status is'), findsOneWidget);
+    expect(find.textContaining('1h 22m old'), findsOneWidget);
+    expect(find.textContaining('major outage'), findsNothing);
+  });
+
+  testWidgets('shows an unlisted status as the provider wrote it', (
+    tester,
+  ) async {
+    final document = _document();
+    _codex(document)['service'] = _service(
+      components: [
+        {'name': 'Codex API', 'status': 'brownout'},
+      ],
+    );
+
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.textContaining('Codex API: brownout'), findsOneWidget);
+  });
+
+  testWidgets(
+    'renders a degraded poll by its components, without a line of its own',
+    (tester) async {
+      final document = _document();
+      _codex(document)['service'] = _service(
+        poll: {'status': 'degraded', 'error': 'watched_component_missing'},
+        components: [
+          {'name': 'Codex API', 'status': 'major_outage'},
+        ],
+      );
+
+      await _pump(tester, _source(_encode(document)));
+
+      expect(find.textContaining('Codex API: major outage'), findsOneWidget);
+      expect(find.textContaining('watched_component_missing'), findsNothing);
+    },
+  );
+
+  testWidgets('renders a Claude service line without a capture', (
+    tester,
+  ) async {
+    final document = _document();
+    _claude(document)['service'] = _service(
+      components: [
+        {'name': 'Claude Code', 'status': 'partial_outage'},
+      ],
+    );
+
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.textContaining('Claude Code: partial outage'), findsOneWidget);
+  });
+
   testWidgets('refuses a schema version it does not know', (tester) async {
     final document = _document()..['schemaVersion'] = 7;
 
@@ -173,16 +313,32 @@ Map<String, Object?> _firstWindow(Map<String, Object?> document) {
   return windows.first as Map<String, Object?>;
 }
 
+Map<String, Object?> _claude(Map<String, Object?> document) =>
+    (document['providers']! as List)[0] as Map<String, Object?>;
+
+Map<String, Object?> _codex(Map<String, Object?> document) =>
+    (document['providers']! as List)[1] as Map<String, Object?>;
+
+/// A service entry observed two minutes before the default clock.
+Map<String, Object?> _service({
+  String observedAt = '2026-09-03T05:20:00.000Z',
+  Map<String, Object?> poll = const {'status': 'complete', 'error': null},
+  required List<Map<String, Object?>> components,
+}) {
+  return {'observedAt': observedAt, 'poll': poll, 'components': components};
+}
+
 Map<String, Object?> _document() {
   return jsonDecode(
     jsonEncode({
-      'schemaVersion': 1,
+      'schemaVersion': 2,
       'generatedAt': '2026-09-03T05:20:00.000Z',
       'providers': [
         {
           'provider': 'claude',
           'observedAt': '2026-09-03T05:13:55.000Z',
           'capture': null,
+          'service': null,
           'windows': [
             {
               'key': 'fiveHour',
@@ -201,6 +357,7 @@ Map<String, Object?> _document() {
           'provider': 'codex',
           'observedAt': '2026-09-03T05:13:55.000Z',
           'capture': {'status': 'complete', 'error': null},
+          'service': null,
           'windows': [
             {
               'key': 'codex_second:primary',
