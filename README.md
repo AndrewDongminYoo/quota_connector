@@ -15,10 +15,14 @@ The Claude status-line passthrough sends only the normalized quota input to the 
 Connector failures and a 250ms connector timeout do not change the renderer input or the passthrough exit code.
 
 The repository does not install the adapter, the notifier schedule, the export schedule, or edit Claude settings automatically.
-The milestone does not start a background daemon, call provider or relay APIs, or include mobile UI.
+The milestone does not start a background daemon, call provider or relay APIs for quota, or include mobile UI beyond the state screen.
 
-One thing does leave this machine, and only one: `export-state` writes an interpreted quota summary to a path you choose, which is how a client on another device reads it.
-The installation secret and every session key stay in the database, so that summary is an aggregate rather than the stored rows, and the connector still makes no network call of its own.
+The only connector-created data that can leave this machine is the interpreted quota summary that `export-state` writes to a path you choose for a client on another device.
+The installation secret and every session key stay in the database, so that summary is an aggregate rather than the stored rows.
+
+The connector makes exactly one kind of network request of its own: `capture-provider-status` fetches `https://status.openai.com/api/v2/components.json` and `https://status.claude.com/api/v2/components.json`, anonymously, every five minutes when scheduled.
+The request carries no credential, no cookie, no identifier, and no header beyond what `dart:io` sends on every request.
+Nothing about this installation reaches either host.
 
 ## Verify locally
 
@@ -173,10 +177,51 @@ The interpretation is the point of the command. The stored numbers mislead when 
 `generatedAt` is how a client detects a Mac that stopped reporting. That failure is silent: when the capture job dies nothing is written and the last document simply stays.
 For Codex, `capture` repeats the last capture status, which separates a sleeping Mac from a failing capture. Claude records no capture attempts, so its `capture` is null and its observation age is the only signal.
 
-`schemaVersion` is the compatibility gate. A client that does not recognize the version should say so rather than render a guess.
+`service` carries the latest provider status poll for each provider, with its own `observedAt`, the poll's own `status` and `error` in the shape of `capture`, and the watched components with the status value that the provider published.
+It is null for a provider whose database has never recorded a poll.
+The document uses `schemaVersion` 2 from this release, and the app refuses version 1.
+
+`schemaVersion` is the compatibility gate.
+A client that does not recognize the version should say so rather than render a guess.
 
 Scheduling the export is a manual step, the same as the notifier's, and `docs/specs/2026-09-03-client-state-export.md` holds the full contract.
 
+## Capture provider status
+
+When a capture fails, the failure category alone does not identify the cause.
+This command records what the provider's status page says about the components that the captures use:
+
+```sh
+quota_connector capture-provider-status --json --database /absolute/path/to/quota.sqlite3
+```
+
+The command polls both providers in one run and stores each poll as an attempt row.
+It stores one component row for each watched component that a complete or degraded poll returns.
+The command exits 0 only when both polls complete.
+A failure on one provider does not stop the other provider from being recorded.
+The command does not retry inside a run because the next scheduled run is the retry.
+
+The watched components are `Codex API` and `CLI` on OpenAI's page and `Claude Code` and `Claude API (api.anthropic.com)` on Claude's page.
+A missing watched name produces a `degraded` poll with `watched_component_missing`, so a rename is visible instead of silent.
+
+`export-state` attaches the latest poll to each provider as `service`.
+The app renders one line from this value: the non-operational components by name, or, when the capture fails and the provider reports no problem, a statement that the failure is on this Mac.
+
+Scheduling is a manual step, like the other three jobs.
+Use a fourth LaunchAgent with the same cadence:
+
+```xml
+<key>ProgramArguments</key>
+<array>
+  <string>/absolute/path/to/bundle/bin/quota_connector</string>
+  <string>capture-provider-status</string>
+  <string>--json</string>
+  <string>--database</string>
+  <string>/absolute/path/to/quota.sqlite3</string>
+</array>
+<key>StartInterval</key>
+<integer>300</integer>
+```
 
 ## Measured behavior
 
