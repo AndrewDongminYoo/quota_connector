@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:quota_connector/src/provider_status_feed_client.dart';
 import 'package:test/test.dart';
 
@@ -133,6 +136,25 @@ void main() {
     );
 
     expect(() => client.read('gemini'), throwsArgumentError);
+  });
+
+  test('classifies an undecodable response body as malformed', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+
+    server.listen((request) {
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.set('content-type', 'application/json');
+      request.response.add([0xff, 0xfe]);
+      unawaited(request.response.close());
+    });
+
+    final url = Uri.http('127.0.0.1:${server.port}', '/');
+
+    await expectLater(
+      fetchProviderStatusFeed(url),
+      _throwsCategory('status_feed_malformed'),
+    );
   });
 }
 

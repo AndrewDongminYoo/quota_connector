@@ -151,6 +151,9 @@ Future<String> fetchProviderStatusFeed(
     // SocketException, HandshakeException, HttpException, and the connection
     // timeout all arrive here.
     throw const ProviderStatusFailure('status_feed_unreachable');
+  } on FormatException {
+    // The response body could not be decoded as UTF-8.
+    throw const ProviderStatusFailure('status_feed_malformed');
   } finally {
     client.close(force: true);
   }
