@@ -18,8 +18,7 @@ process.stdin.on("end", () => {
 function ingestQuotaSnapshot(event, arguments) {
   const options = parseArguments(arguments);
   if (!event || typeof event !== "object" || Array.isArray(event)) return;
-  if (typeof event.session_id !== "string" || event.session_id.length === 0)
-    return;
+  if (typeof event.session_id !== "string" || event.session_id.length === 0) return;
 
   spawnSync(
     options.connectorPath,
@@ -34,7 +33,7 @@ function ingestQuotaSnapshot(event, arguments) {
       input: JSON.stringify(minimalSnapshot(event)),
       stdio: ["pipe", "ignore", "ignore"],
       timeout: options.timeoutMs,
-    },
+    }
   );
 }
 

@@ -7,14 +7,14 @@ name: Mobile
 on:
   pull_request:
     paths:
-      - "apps/mobile/**"
-      - ".github/workflows/mobile.yml"
+      - apps/mobile/**
+      - .github/workflows/mobile.yml
   push:
     branches:
       - main
     paths:
-      - "apps/mobile/**"
-      - ".github/workflows/mobile.yml"
+      - apps/mobile/**
+      - .github/workflows/mobile.yml
 
 permissions:
   contents: read

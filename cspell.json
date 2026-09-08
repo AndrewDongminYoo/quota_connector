@@ -35,10 +35,7 @@
   "allowCompoundWords": false,
   "enableGlobDot": true,
   "useGitignore": true,
-  "ignoreWords": [
-    "meta-data",
-    "plaintext"
-  ],
+  "ignoreWords": ["meta-data", "plaintext"],
   "ignorePaths": [
     ".git",
     ".gitignore",
@@ -51,7 +48,5 @@
     "apps/mobile/ios/Runner/Assets.xcassets/**"
   ],
   "words": [],
-  "ignoreRegExpList": [
-    "/\\b[0-9A-Z]{26}\\b/g"
-  ]
+  "ignoreRegExpList": ["/\\b[0-9A-Z]{26}\\b/g"]
 }

@@ -6,10 +6,7 @@ const { performance } = require("node:perf_hooks");
 const { afterEach, test } = require("node:test");
 const { spawn } = require("node:child_process");
 
-const adapterPath = path.resolve(
-  __dirname,
-  "../bin/claude_statusline_passthrough.cjs",
-);
+const adapterPath = path.resolve(__dirname, "../bin/claude_statusline_passthrough.cjs");
 const temporaryDirectories = [];
 
 afterEach(() => {
@@ -150,9 +147,7 @@ test("keeps the status-line input available after the connector times out", asyn
 });
 
 function makeTemporaryDirectory() {
-  const directory = fs.mkdtempSync(
-    path.join(os.tmpdir(), "quota-statusline-adapter-test-"),
-  );
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "quota-statusline-adapter-test-"));
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -172,7 +167,7 @@ process.stdin.on("end", () => {
     JSON.stringify({ arguments: process.argv.slice(2), standardInput: input }),
   );
 });
-`,
+`
   );
   fs.chmodSync(connectorPath, 0o700);
   return connectorPath;
@@ -186,7 +181,7 @@ function createHangingConnector(directory) {
 const fs = require("node:fs");
 fs.writeFileSync(process.env.QUOTA_CONNECTOR_TEST_MARKER, "started");
 setTimeout(() => {}, 1000);
-`,
+`
   );
   fs.chmodSync(connectorPath, 0o700);
   return connectorPath;

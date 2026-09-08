@@ -162,7 +162,6 @@ Three limits of the delivery path are worth knowing before relying on it:
 - An active Focus mode suppresses the banner, and the notifier cannot detect that.
 - The `presented` column of the macOS notification database does not report whether a banner appeared, so nothing here proves a notification reached your eyes.
 
-
 ## Export state for a client
 
 A client on another device reads one interpreted document rather than the database:
@@ -277,21 +276,21 @@ These observations are local measurements rather than latency targets.
 The connector transport used one cold call, five warm-up calls, 100 sequential samples, 80 samples in ten batches at concurrency 8, and 100 connector-unavailable samples.
 The cold call took 83.3ms.
 
-| Transport path | p50 | p95 | Worst |
-| --- | ---: | ---: | ---: |
-| Sequential adapter | 40.4ms | 66.8ms | 127.2ms |
-| Overlapping adapter | 78.6ms | 100.2ms | 105.5ms |
-| Connector unavailable | 25.5ms | 28.6ms | 80.1ms |
+| Transport path        |    p50 |     p95 |   Worst |
+| --------------------- | -----: | ------: | ------: |
+| Sequential adapter    | 40.4ms |  66.8ms | 127.2ms |
+| Overlapping adapter   | 78.6ms | 100.2ms | 105.5ms |
+| Connector unavailable | 25.5ms |  28.6ms |  80.1ms |
 
 A 100ms SQLite busy timeout persisted all 236 expected snapshots in the repeated and overlapping run.
 
 The renderer comparison used 50 samples per path and kept the rendered output byte-identical.
 
-| Renderer path | p50 | p95 | Worst |
-| --- | ---: | ---: | ---: |
-| Existing renderer | 42.9ms | 47.3ms | 48.8ms |
-| Adapter and renderer | 78.2ms | 83.4ms | 140.5ms |
-| Unavailable connector and renderer | 67.3ms | 72.5ms | 79.2ms |
+| Renderer path                      |    p50 |    p95 |   Worst |
+| ---------------------------------- | -----: | -----: | ------: |
+| Existing renderer                  | 42.9ms | 47.3ms |  48.8ms |
+| Adapter and renderer               | 78.2ms | 83.4ms | 140.5ms |
+| Unavailable connector and renderer | 67.3ms | 72.5ms |  79.2ms |
 
 The installed smoke check on 2026-08-27 used 10 adapter-and-renderer samples with the installed bundle and a temporary SQLite database.
 It measured p50 at 63.1ms and p95 and worst at 81.9ms.
