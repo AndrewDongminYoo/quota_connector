@@ -203,7 +203,7 @@ final class KeychainApnsCredentialSource implements ApnsCredentialSource {
   }
 }
 
-const _service = 'com.dongminyu.quotaconnector.apns';
+const _service = 'kr.donminzzi.quotaconnector.apns';
 const _providerTokenLifetimeSeconds = 20 * 60;
 const _missingItemExitCode = 44;
 const _processTerminationTimeout = Duration(seconds: 1);

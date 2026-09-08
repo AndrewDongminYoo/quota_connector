@@ -110,7 +110,7 @@ This behavior provides at-most-once send attempts, not guaranteed delivery.
 ## Registration document
 
 The iPhone app uses Push Notifications and a private iCloud Documents container.
-The implementation uses the container identifier `iCloud.com.dongminyu.quotaconnector`.
+The implementation uses the container identifier `iCloud.kr.donminzzi.quotaconnector`.
 
 After notification permission is authorized, the app registers with APNs on each launch.
 The app converts the returned binary token to lowercase hexadecimal text.
@@ -168,7 +168,7 @@ The app adds no background task and no direct provider network request.
 
 The Mac reads the APNs signing key and its metadata from macOS Keychain.
 The metadata includes the Apple team identifier, key identifier, and APNs topic.
-The APNs topic is the app bundle identifier `com.dongminyu.quotaconnector`.
+The APNs topic is the app bundle identifier `kr.donminzzi.quotaconnector`.
 
 The connector signs provider tokens with ES256.
 It reuses a provider token for 20 minutes through a Keychain-backed cache.

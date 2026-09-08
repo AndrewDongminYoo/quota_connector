@@ -57,7 +57,7 @@ void main() {
       isTrue,
     );
     expect(request.headers['apns-push-type'], 'alert');
-    expect(request.headers['apns-topic'], 'com.dongminyu.quotaconnector');
+    expect(request.headers['apns-topic'], 'kr.donminzzi.quotaconnector');
     expect(request.headers['apns-collapse-id'], 'provider-status');
     expect(
       request.headers['apns-expiration'],

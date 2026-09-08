@@ -39,4 +39,4 @@ An unknown `schemaVersion` is refused rather than rendered, naming both versions
 ## Status
 
 The document source is the app's own documents directory, so a simulator run can be handed a real exported document.
-Moving to the iCloud container replaces the path resolution in `main.dart` and nothing else; that container's identifier follows the bundle identifier `com.dongminyu.quotaconnector` and is configured together with app signing.
+Moving to the iCloud container replaces the path resolution in `main.dart` and nothing else; that container's identifier follows the bundle identifier `kr.donminzzi.quotaconnector` and is configured together with app signing.

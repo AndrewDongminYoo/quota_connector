@@ -6,7 +6,7 @@ import 'package:quota_connector/src/apns_credentials.dart';
 import 'package:quota_connector/src/keychain_apns_credential_source.dart';
 import 'package:test/test.dart';
 
-const _service = 'com.dongminyu.quotaconnector.apns';
+const _service = 'kr.donminzzi.quotaconnector.apns';
 const _accounts = <String>[
   'team-id',
   'key-id',

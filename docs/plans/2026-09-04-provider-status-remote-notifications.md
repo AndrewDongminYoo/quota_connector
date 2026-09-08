@@ -25,8 +25,8 @@ The iOS app registers with APNs and atomically publishes its current token throu
 - Do not persist or print the device token, signing key, provider token, APNs response body, or iCloud path.
 - Keep the current quota document source and the app name `Quota Mobile` unchanged.
 - Keep status capture independent from APNs configuration and delivery.
-- Use `iCloud.com.dongminyu.quotaconnector` as the private iCloud container identifier.
-- Use `com.dongminyu.quotaconnector` as the APNs topic.
+- Use `iCloud.kr.donminzzi.quotaconnector` as the private iCloud container identifier.
+- Use `kr.donminzzi.quotaconnector` as the APNs topic.
 - Use one stable collapse identifier and a 10-minute APNs expiration.
 - Do not add a hosted relay, iOS background task, Android notification path, or automatic LaunchAgent installation.
 - Do not activate Apple Developer capabilities, create APNs keys, import Keychain material, install on the physical iPhone, or send a real APNs request without separate approval.
@@ -151,7 +151,7 @@ final class PushRegistrationUnavailable extends PushRegistrationLoadResult {
 Accept only schema version `1`.
 Accept only a non-empty, even-length, lowercase hexadecimal device token.
 Require `registeredAt` to parse as UTC.
-Derive the production path from `iCloud.com.dongminyu.quotaconnector` without printing it.
+Derive the production path from `iCloud.kr.donminzzi.quotaconnector` without printing it.
 Use the override only when the caller supplies it.
 
 - [ ] **Step 4: Run the focused test and verify pass**
@@ -198,7 +198,7 @@ Expected: `pubspec.lock` resolves `jose` 0.3.5+2.
 - [ ] **Step 2: Write failing Keychain and signer tests**
 
 Use a fake process runner.
-Prove that the source reads fixed generic-password accounts under service `com.dongminyu.quotaconnector.apns`.
+Prove that the source reads fixed generic-password accounts under service `kr.donminzzi.quotaconnector.apns`.
 Use these accounts:
 
 ```plaintext
@@ -308,7 +308,7 @@ Assert these request properties:
 :path = /3/device/<deviceToken>
 authorization = bearer <providerToken>
 apns-push-type = alert
-apns-topic = com.dongminyu.quotaconnector
+apns-topic = kr.donminzzi.quotaconnector
 apns-collapse-id = provider-status
 apns-expiration = attemptedAt epoch seconds + 600
 content-type = application/json
@@ -572,7 +572,7 @@ Expected: PASS.
 
 **Interfaces:**
 
-- Produces: Method channel `com.dongminyu.quotaconnector/push-registration`.
+- Produces: Method channel `kr.donminzzi.quotaconnector/push-registration`.
 - Produces: Methods `getStatus` and `enable`.
 - Produces: State keys `permission`, `apnsRegistration`, and `iCloudRegistration`.
 - Produces: `PushRegistrationCoordinator.refreshRegistrationIfAuthorized()`.
@@ -626,7 +626,7 @@ iCloudRegistration: notWritten | written | failed
 Call `UNUserNotificationCenter.requestAuthorization(options: [.alert])` only from `enable`.
 Call `UIApplication.registerForRemoteNotifications()` on the main queue after authorization.
 Read the signed `aps-environment` entitlement through an injectable environment source.
-Resolve `iCloud.com.dongminyu.quotaconnector` through `FileManager.url(forUbiquityContainerIdentifier:)`.
+Resolve `iCloud.kr.donminzzi.quotaconnector` through `FileManager.url(forUbiquityContainerIdentifier:)`.
 Write `push-registration.json` with `Data.write(options: .atomic)`.
 Return status values without error descriptions, paths, or tokens.
 
@@ -647,7 +647,7 @@ Add `Runner.entitlements` with these keys:
 <string>$(APS_ENVIRONMENT)</string>
 <key>com.apple.developer.icloud-container-identifiers</key>
 <array>
-  <string>iCloud.com.dongminyu.quotaconnector</string>
+  <string>iCloud.kr.donminzzi.quotaconnector</string>
 </array>
 <key>com.apple.developer.icloud-services</key>
 <array>
@@ -655,7 +655,7 @@ Add `Runner.entitlements` with these keys:
 </array>
 <key>com.apple.developer.ubiquity-container-identifiers</key>
 <array>
-  <string>iCloud.com.dongminyu.quotaconnector</string>
+  <string>iCloud.kr.donminzzi.quotaconnector</string>
 </array>
 ```
 
@@ -688,7 +688,7 @@ Expected: PASS without installing on the physical iPhone.
 
 **Interfaces:**
 
-- Consumes: Native method channel `com.dongminyu.quotaconnector/push-registration`.
+- Consumes: Native method channel `kr.donminzzi.quotaconnector/push-registration`.
 - Produces: `PushRegistrationClient.getStatus()` and `enable()`.
 - Produces: `PushRegistrationState(permission, apnsRegistration, iCloudRegistration)`.
 - Produces: `PushAlertsSetupCard(client)`.
@@ -836,7 +836,7 @@ Request separate approval before each Apple Developer, Keychain, LaunchAgent, AP
 
 After approval:
 
-1. Activate the Push Notifications and iCloud Documents capabilities for `com.dongminyu.quotaconnector`.
+1. Activate the Push Notifications and iCloud Documents capabilities for `kr.donminzzi.quotaconnector`.
 2. Create the APNs signing key.
 3. Import its approved values into the named Keychain items.
 4. Announce the exact install command before writing to iPhone `00008140-001938282206801C`.
