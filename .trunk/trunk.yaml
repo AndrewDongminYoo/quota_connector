@@ -19,6 +19,9 @@ runtimes:
     - python@3.14.4
 # This is the section where you manage your linters. (https://docs.trunk.io/check/configuration)
 lint:
+  ignore:
+    - linters: [prettier]
+      paths: ["**/codex_app_server_0_150_0_schema/**/*.json"]
   enabled:
     - grype@0.110.0
     - pinact@4.0.0
