@@ -78,6 +78,48 @@ void main() {
     }
   });
 
+  test('decodes security hex output before signing', () async {
+    final values = _values()
+      ..['signing-key'] = _securityHex(_testSigningKeyPem()).toUpperCase()
+      ..remove('provider-token')
+      ..remove('provider-token-issued-at');
+    final runner = _FakeSecurityProcessRunner(values: values);
+
+    final result = await KeychainApnsCredentialSource(runner: runner).load(now);
+
+    final available = result as ApnsAuthorizationAvailable;
+    expect(available.token.issuedAt, now);
+    expect(
+      runner.invocations.where(
+        (invocation) => invocation.operation == 'add-generic-password',
+      ),
+      hasLength(2),
+    );
+  });
+
+  test('rejects malformed encoded signing keys without cache writes', () async {
+    for (final signingKey in <String>['0', 'ff', 'zz']) {
+      final values = _values()
+        ..['signing-key'] = signingKey
+        ..remove('provider-token')
+        ..remove('provider-token-issued-at');
+      final runner = _FakeSecurityProcessRunner(values: values);
+
+      final result = await KeychainApnsCredentialSource(runner: runner)
+          .load(now);
+
+      final unavailable = result as ApnsAuthorizationUnavailable;
+      expect(unavailable.category, 'credential_unavailable');
+      expect('$unavailable', isNot(contains(signingKey)));
+      expect(
+        runner.invocations.any(
+          (invocation) => invocation.operation == 'add-generic-password',
+        ),
+        isFalse,
+      );
+    }
+  });
+
   test('replaces cache entries that cannot be reused', () async {
     for (final cachedIssuedAt in <String>[
       '-1',
@@ -205,6 +247,11 @@ String _testSigningKeyPem() {
       '${base64Encode(der)}\n'
       '-----END EC PRIVATE KEY-----\n';
 }
+
+String _securityHex(String value) => utf8
+    .encode(value)
+    .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+    .join();
 
 final class _FakeSecurityProcessRunner implements SecurityProcessRunner {
   _FakeSecurityProcessRunner({required this.values, this.failingAccount});
