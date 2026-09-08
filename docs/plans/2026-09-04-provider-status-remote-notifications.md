@@ -8,7 +8,8 @@
 
 **Architecture:** The existing Mac capture remains the status authority.
 A new Dart monitor reads the latest SQLite snapshots, claims provider transitions at most once, and sends one grouped APNs request.
-The iOS app registers with APNs and atomically publishes its current token through a private iCloud Documents container.
+The iOS app registers with APNs and atomically publishes its current token through an iCloud Documents container in the operator's account.
+The registration document is visible in the `Quota Mobile` folder in Files and Finder.
 
 **Tech Stack:** Dart, SQLite through `sqlite3`, `jose` 0.3.5+2, `http2` 2.3.1, Flutter, Swift, UserNotifications, iCloud Documents, macOS Keychain, XCTest.
 
@@ -25,7 +26,7 @@ The iOS app registers with APNs and atomically publishes its current token throu
 - Do not persist or print the device token, signing key, provider token, APNs response body, or iCloud path.
 - Keep the current quota document source and the app name `Quota Mobile` unchanged.
 - Keep status capture independent from APNs configuration and delivery.
-- Use `iCloud.kr.donminzzi.quotaconnector` as the private iCloud container identifier.
+- Use `iCloud.kr.donminzzi.quotaconnector` as the operator's iCloud Drive container identifier.
 - Use `kr.donminzzi.quotaconnector` as the APNs topic.
 - Use one stable collapse identifier and a 10-minute APNs expiration.
 - Do not add a hosted relay, iOS background task, Android notification path, or automatic LaunchAgent installation.
@@ -768,7 +769,7 @@ Document this sequence:
 ```plaintext
 capture provider status every five minutes
 run monitor-provider-status after capture
-read push-registration.json from the private iCloud container
+read push-registration.json from the operator's iCloud Drive container
 read APNs credentials from macOS Keychain
 claim one provider transition
 send one grouped APNs alert
