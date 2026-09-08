@@ -250,7 +250,9 @@ re-read current provider status and claim all current provider transitions in on
 send one grouped APNs alert
 ```
 
-The production monitor finds `push-registration.json` in the private iCloud container.
+The production monitor finds `push-registration.json` in the operator's iCloud Drive container.
+The `Quota Mobile` folder and registration document are visible in Files and Finder.
+This setting does not create a public sharing link.
 Local development and tests can use `--registration-file` with an explicit registration document.
 Production scheduling does not use the override.
 The command does not print the resolved registration path.

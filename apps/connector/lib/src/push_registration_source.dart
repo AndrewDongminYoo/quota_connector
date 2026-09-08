@@ -7,7 +7,7 @@ abstract interface class PushRegistrationSource {
   PushRegistrationLoadResult load({String? overridePath});
 }
 
-/// Reads the latest registration document from the private iCloud container.
+/// Reads the latest registration document from the operator's iCloud container.
 final class ICloudPushRegistrationSource implements PushRegistrationSource {
   const ICloudPushRegistrationSource({String? homeDirectory})
     : _homeDirectory = homeDirectory;
