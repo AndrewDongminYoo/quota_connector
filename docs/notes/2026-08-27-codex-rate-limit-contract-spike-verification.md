@@ -53,13 +53,21 @@ temporaryCaptureRemoved=true
 The command returned this privacy-minimal acknowledgement:
 
 ```json
-{"accepted":true,"provider":"codex","persistedRows":4,"sourceVersion":"0.150.0"}
+{ "accepted": true, "provider": "codex", "persistedRows": 4, "sourceVersion": "0.150.0" }
 ```
 
 The normalized SQLite inspection returned these aggregate checks:
 
 ```json
-{"rowCount":4,"providerCount":1,"sourceVersionCount":1,"primaryRows":3,"secondaryRows":1,"nullDurationRows":0,"nullResetRows":0}
+{
+  "rowCount": 4,
+  "providerCount": 1,
+  "sourceVersionCount": 1,
+  "primaryRows": 3,
+  "secondaryRows": 1,
+  "nullDurationRows": 0,
+  "nullResetRows": 0
+}
 ```
 
 The exact `codex app-server` process count was zero before the command and zero after the command.

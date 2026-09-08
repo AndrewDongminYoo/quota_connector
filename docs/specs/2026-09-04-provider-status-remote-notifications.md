@@ -182,10 +182,10 @@ The implementation must regenerate the root lockfile with the repository's norma
 
 The registration environment selects the endpoint:
 
-| Environment | Endpoint |
-| --- | --- |
+| Environment   | Endpoint                     |
+| ------------- | ---------------------------- |
 | `development` | `api.sandbox.push.apple.com` |
-| `production` | `api.push.apple.com` |
+| `production`  | `api.push.apple.com`         |
 
 Each delivery uses the device path `/3/device/<deviceToken>`.
 The request sets `apns-push-type` to `alert` and `apns-topic` to the app bundle identifier.

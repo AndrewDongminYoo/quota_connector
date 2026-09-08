@@ -16,11 +16,11 @@ The question is whether a public status feed would have said the same thing soon
 
 ## The timing
 
-| Event | Time (KST) |
-| --- | --- |
-| Last successful Codex capture | 2026-09-03 23:43 |
+| Event                                      | Time (KST)       |
+| ------------------------------------------ | ---------------- |
+| Last successful Codex capture              | 2026-09-03 23:43 |
 | First `app_server_rate_limits_read_failed` | 2026-09-03 23:48 |
-| OpenAI publishes the incident | 2026-09-03 23:58 |
+| OpenAI publishes the incident              | 2026-09-03 23:58 |
 
 The incident is `01M1KWEDH417T2CF44YYHZDFCR`, named "Elevated errors across ChatGPT and Codex", impact `minor`, still `monitoring` when this was written.
 
@@ -30,10 +30,10 @@ Ten minutes after the first failure, the provider named the cause. That is the w
 
 Read at 2026-09-04 00:22 KST:
 
-| Provider | Page indicator | Description |
-| --- | --- | --- |
-| OpenAI | `minor` | Partial System Degradation |
-| Claude | `minor` | Minor Service Outage |
+| Provider | Page indicator | Description                |
+| -------- | -------------- | -------------------------- |
+| OpenAI   | `minor`        | Partial System Degradation |
+| Claude   | `minor`        | Minor Service Outage       |
 
 That simultaneity is worth recording on its own, because it is the kind of night where a local diagnosis looks plausible and is wrong twice over.
 
@@ -54,11 +54,11 @@ https://status.openai.com/api/v2/{status,components,incidents}.json
 https://status.claude.com/api/v2/{status,components,incidents}.json
 ```
 
-| Payload | OpenAI | Claude |
-| --- | ---: | ---: |
-| `status.json` | 206 B | 210 B |
-| `components.json` | 7.1 KB | 2.1 KB |
-| `incidents.json` | 36.9 KB | — |
+| Payload           |  OpenAI | Claude |
+| ----------------- | ------: | -----: |
+| `status.json`     |   206 B |  210 B |
+| `components.json` |  7.1 KB | 2.1 KB |
+| `incidents.json`  | 36.9 KB |      — |
 
 `status.json` alone is 200 bytes and answers "is anything wrong"; `components.json` is the smallest payload that answers "is the part I depend on wrong".
 

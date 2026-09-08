@@ -15,12 +15,12 @@ Measured against the live connector database at 2026-08-31 06:37 UTC.
 
 ## Every simpler signal fails
 
-| Candidate signal | Events reported | Unexpected re-issues among them |
-| --- | ---: | ---: |
-| The reset timestamp changed | 1504 | 2 |
-| The used percentage fell | 9 | 2 |
-| Both, with the shift exceeding elapsed time | 5 | 2 |
-| The same, restricted to `early` | 2 | 2 |
+| Candidate signal                            | Events reported | Unexpected re-issues among them |
+| ------------------------------------------- | --------------: | ------------------------------: |
+| The reset timestamp changed                 |            1504 |                               2 |
+| The used percentage fell                    |               9 |                               2 |
+| Both, with the shift exceeding elapsed time |               5 |                               2 |
+| The same, restricted to `early`             |               2 |                               2 |
 
 No noise floor rescues the reset-timestamp signal, because every Codex series advances its boundary with the clock: the change is real rather than jitter, and it recurs on every capture.
 The usage signal fails from the other direction, because Claude windows trail the recent past and shed older usage while the boundary stays fixed.
@@ -34,10 +34,10 @@ Of the 5 re-issues in the table above, the 2 marked `early` are the Codex cases 
 
 ## The two unexpected re-issues
 
-| Observed | Used before | Used after | Unexplained boundary shift | Declared window |
-| --- | ---: | ---: | ---: | ---: |
-| 2026-08-29 21:25 UTC | 45% | 0% | 2773 min | 10080 min |
-| 2026-08-31 02:32 UTC | 25% | 0% | 1611 min | 10080 min |
+| Observed             | Used before | Used after | Unexplained boundary shift | Declared window |
+| -------------------- | ----------: | ---------: | -------------------------: | --------------: |
+| 2026-08-29 21:25 UTC |         45% |         0% |                   2773 min |       10080 min |
+| 2026-08-31 02:32 UTC |         25% |         0% |                   1611 min |       10080 min |
 
 Both arrived well before the boundary each had been advertising, so a rule keyed on the declared window length would have missed them.
 The shift is the reset-timestamp delta minus the elapsed observation time, which is why a boundary that merely slides with the clock contributes nothing.

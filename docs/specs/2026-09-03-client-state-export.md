@@ -22,12 +22,12 @@ Produce one small, versioned document that a client can render without re-derivi
 The stored numbers mislead when read raw, which is why the interpretation belongs here rather than in the app.
 Two providers behave differently, measured over the 24 hours to 2026-09-03:
 
-| Series | Captures | Boundary held | Boundary moved with the clock |
-| --- | ---: | ---: | ---: |
-| `codex/primary` | 277 | 273 | 0 |
-| Second Codex bucket, primary | 277 | 0 | 277 |
-| Second Codex bucket, secondary | 277 | 0 | 277 |
-| Claude five-hour | 122 | 118 | 0 |
+| Series                         | Captures | Boundary held | Boundary moved with the clock |
+| ------------------------------ | -------: | ------------: | ----------------------------: |
+| `codex/primary`                |      277 |           273 |                             0 |
+| Second Codex bucket, primary   |      277 |             0 |                           277 |
+| Second Codex bucket, secondary |      277 |             0 |                           277 |
+| Claude five-hour               |      122 |           118 |                             0 |
 
 Both windows of the second Codex bucket advance `resets_at` on every single capture, so their reset time is not a deadline and a countdown drawn from it would never reach zero.
 `codex/primary` and the Claude windows hold a real boundary, and the handful of changes are the genuine re-issues `inspect-resets` already reports.

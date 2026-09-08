@@ -30,12 +30,12 @@ Poll `https://status.openai.com/api/v2/components.json` and `https://status.clau
 Both are Statuspage v2 shapes, but only Claude's is Atlassian's implementation, and the difference decides which endpoint is safe to depend on.
 Measured on 2026-09-04 after both incidents resolved:
 
-| Endpoint | OpenAI | Claude |
-| --- | --- | --- |
-| `components.json` | 34 components, no `page` key | 6 components |
-| `summary.json` | 25 components, no `incidents` key; drops `CLI` | components, incidents, status |
-| `incidents/unresolved.json` | 404 with an HTML body | 157 B |
-| `incidents.json` | 37 KB, every incident's `components` list is empty | 190 KB |
+| Endpoint                    | OpenAI                                             | Claude                        |
+| --------------------------- | -------------------------------------------------- | ----------------------------- |
+| `components.json`           | 34 components, no `page` key                       | 6 components                  |
+| `summary.json`              | 25 components, no `incidents` key; drops `CLI`     | components, incidents, status |
+| `incidents/unresolved.json` | 404 with an HTML body                              | 157 B                         |
+| `incidents.json`            | 37 KB, every incident's `components` list is empty | 190 KB                        |
 
 `components.json` is the one endpoint that carries every watched component on both providers, and it is the one the survey saw flagged during the outage.
 OpenAI's `summary.json` omits `CLI`, its `incidents.json` links no incident to a component, and its `updated_at` on every component reads 2026-07-09 regardless of status, so nothing there but `name` and `status` is trusted.
@@ -49,12 +49,12 @@ The connector uses the `status.claude.com` host directly, and `HttpClient` follo
 
 Only the components this connector's captures depend on are stored, matched by exact `name`:
 
-| Provider | Component | Why |
-| --- | --- | --- |
-| `codex` | `Codex API` | The App Server reads rate limits through it |
-| `codex` | `CLI` | The App Server is the CLI |
-| `claude` | `Claude Code` | The status line is written by it |
-| `claude` | `Claude API (api.anthropic.com)` | Claude Code talks to it |
+| Provider | Component                        | Why                                         |
+| -------- | -------------------------------- | ------------------------------------------- |
+| `codex`  | `Codex API`                      | The App Server reads rate limits through it |
+| `codex`  | `CLI`                            | The App Server is the CLI                   |
+| `claude` | `Claude Code`                    | The status line is written by it            |
+| `claude` | `Claude API (api.anthropic.com)` | Claude Code talks to it                     |
 
 The page-wide `indicator` is not stored.
 The survey found 20 of 34 OpenAI components degraded at once, and a page-wide signal would fire on every degradation of a product this connector never touches.
@@ -109,11 +109,11 @@ The `complete` invariant is enforced in the store, in the `CHECK` constraint, an
 A `degraded` poll stores every watched component it found under `watched_component_missing`.
 A `failed` poll stores an attempt row alone, under one of:
 
-| Category | Cause |
-| --- | --- |
-| `status_feed_unreachable` | Connection failure or either timeout |
-| `status_feed_http_error` | A response other than 200 |
-| `status_feed_malformed` | A body that is not JSON, or JSON without a `components` list of objects carrying `name` and `status` strings |
+| Category                  | Cause                                                                                                        |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `status_feed_unreachable` | Connection failure or either timeout                                                                         |
+| `status_feed_http_error`  | A response other than 200                                                                                    |
+| `status_feed_malformed`   | A body that is not JSON, or JSON without a `components` list of objects carrying `name` and `status` strings |
 
 The category is stored and the message is not, matching the capture tables.
 
@@ -173,14 +173,14 @@ This is a breaking change by construction: the client refuses a version it does 
 
 The provider card gains one line, rendered from `service`, and the line is chosen by the first rule that matches:
 
-| Condition | Line |
-| --- | --- |
-| `service` is null | Nothing |
-| `service.observedAt` older than 10 minutes | Provider status is stale, with the age |
-| `poll.status` is `failed` | Provider status could not be read, with the category |
-| Any component is not `operational` | The provider reports a problem, naming each such component and its status |
-| `capture` is failing | The provider reports no problem, so the failure is on this Mac |
-| Otherwise | Nothing |
+| Condition                                  | Line                                                                      |
+| ------------------------------------------ | ------------------------------------------------------------------------- |
+| `service` is null                          | Nothing                                                                   |
+| `service.observedAt` older than 10 minutes | Provider status is stale, with the age                                    |
+| `poll.status` is `failed`                  | Provider status could not be read, with the category                      |
+| Any component is not `operational`         | The provider reports a problem, naming each such component and its status |
+| `capture` is failing                       | The provider reports no problem, so the failure is on this Mac            |
+| Otherwise                                  | Nothing                                                                   |
 
 The last rule is the attribution in the other direction: a failing capture against an operational provider points at the Mac, not at the provider.
 

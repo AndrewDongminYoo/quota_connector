@@ -31,9 +31,9 @@ The data volume had 47 GiB available.
 `dart build cli` generated the executable and `bundle/lib/libsqlite3.dylib`.
 The installed files matched the build output by SHA-256:
 
-| File | SHA-256 |
-| --- | --- |
-| `bundle/bin/quota_connector` | `5cfdc3049bf345dfdcbb1f72284f9c05533673c8ce1332acbc4f88f10ca709cb` |
+| File                          | SHA-256                                                            |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `bundle/bin/quota_connector`  | `5cfdc3049bf345dfdcbb1f72284f9c05533673c8ce1332acbc4f88f10ca709cb` |
 | `bundle/lib/libsqlite3.dylib` | `72ad88430c71b83fbebad7cf5c1262f24dd9a136491a88c75b5538e4257e4218` |
 
 The previous bundle remained recoverable in the temporary deployment directory during verification.
@@ -44,18 +44,24 @@ The new bundle polled both public feeds against a scratch database before instal
 The command returned exit code 0 and this exact acknowledgement:
 
 ```json
-{"accepted":true,"providers":{"codex":{"status":"complete","error":null},"claude":{"status":"complete","error":null}}}
+{
+  "accepted": true,
+  "providers": {
+    "codex": { "status": "complete", "error": null },
+    "claude": { "status": "complete", "error": null }
+  }
+}
 ```
 
 A read-only Dart script then inspected only the normalized status tables through the `sqlite3` package.
 The scratch poll stored one `complete` attempt for each provider and these four components:
 
-| Provider | Component | Status |
-| --- | --- | --- |
-| Claude | `Claude API (api.anthropic.com)` | `operational` |
-| Claude | `Claude Code` | `operational` |
-| Codex | `CLI` | `operational` |
-| Codex | `Codex API` | `operational` |
+| Provider | Component                        | Status        |
+| -------- | -------------------------------- | ------------- |
+| Claude   | `Claude API (api.anthropic.com)` | `operational` |
+| Claude   | `Claude Code`                    | `operational` |
+| Codex    | `CLI`                            | `operational` |
+| Codex    | `Codex API`                      | `operational` |
 
 The same command ran through the new scheduled LaunchAgent against the live database.
 Its `RunAtLoad` execution stored one `complete` attempt for each provider at 2026-09-04 12:31:23 KST and stored the same four operational components.
@@ -68,12 +74,12 @@ The status poll uses a fourth LaunchAgent with `RunAtLoad` and `StartInterval` s
 
 All four jobs had this final state:
 
-| Label suffix | State | Last exit code | `OS_REASON_CODESIGNING` |
-| --- | --- | ---: | --- |
-| `codex` | not running | 0 | absent |
-| `notify` | not running | 0 | absent |
-| `export` | not running | 0 | absent |
-| `status` | not running | 0 | absent |
+| Label suffix | State       | Last exit code | `OS_REASON_CODESIGNING` |
+| ------------ | ----------- | -------------: | ----------------------- |
+| `codex`      | not running |              0 | absent                  |
+| `notify`     | not running |              0 | absent                  |
+| `export`     | not running |              0 | absent                  |
+| `status`     | not running |              0 | absent                  |
 
 The jobs are expected to be `not running` between their scheduled invocations.
 
@@ -94,10 +100,10 @@ That scheduled document also had `schemaVersion` 2 and the same two `service` ob
       "provider": "claude",
       "service": {
         "observedAt": "2026-09-04T03:31:23.857Z",
-        "poll": {"status": "complete", "error": null},
+        "poll": { "status": "complete", "error": null },
         "components": [
-          {"name": "Claude API (api.anthropic.com)", "status": "operational"},
-          {"name": "Claude Code", "status": "operational"}
+          { "name": "Claude API (api.anthropic.com)", "status": "operational" },
+          { "name": "Claude Code", "status": "operational" }
         ]
       }
     },
@@ -105,10 +111,10 @@ That scheduled document also had `schemaVersion` 2 and the same two `service` ob
       "provider": "codex",
       "service": {
         "observedAt": "2026-09-04T03:31:23.634Z",
-        "poll": {"status": "complete", "error": null},
+        "poll": { "status": "complete", "error": null },
         "components": [
-          {"name": "CLI", "status": "operational"},
-          {"name": "Codex API", "status": "operational"}
+          { "name": "CLI", "status": "operational" },
+          { "name": "Codex API", "status": "operational" }
         ]
       }
     }

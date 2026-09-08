@@ -30,28 +30,30 @@
 
 ## File structure
 
-| File | Responsibility |
-| --- | --- |
-| `apps/connector/lib/src/provider_status_feed_client.dart` | Feed URLs, watched names, the poll value type, the failure type, HTTP fetch, parse and filter |
-| `apps/connector/lib/src/sqlite_provider_status_store.dart` | The two tables and the invariant on write |
-| `apps/connector/lib/src/capture_provider_status_command.dart` | Option parsing, polling both providers, exit code and payload |
-| `apps/connector/lib/src/sqlite_client_state_reader.dart` | `service` on each provider entry, `schemaVersion` 2, the invariant on read |
-| `apps/connector/bin/quota_connector.dart` | Dispatch `capture-provider-status` |
-| `apps/connector/lib/quota_connector.dart` | Export the three new files |
-| `apps/mobile/lib/src/quota_state.dart` | `QuotaService`, `QuotaComponent`, version gate at 2 |
-| `apps/mobile/lib/src/quota_screen.dart` | The service line |
-| `README.md` | Scope paragraph, command section, fourth LaunchAgent |
-| `docs/notes/2026-09-04-provider-status-capture-verification.md` | One real poll through the scheduled command |
+| File                                                            | Responsibility                                                                                |
+| --------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `apps/connector/lib/src/provider_status_feed_client.dart`       | Feed URLs, watched names, the poll value type, the failure type, HTTP fetch, parse and filter |
+| `apps/connector/lib/src/sqlite_provider_status_store.dart`      | The two tables and the invariant on write                                                     |
+| `apps/connector/lib/src/capture_provider_status_command.dart`   | Option parsing, polling both providers, exit code and payload                                 |
+| `apps/connector/lib/src/sqlite_client_state_reader.dart`        | `service` on each provider entry, `schemaVersion` 2, the invariant on read                    |
+| `apps/connector/bin/quota_connector.dart`                       | Dispatch `capture-provider-status`                                                            |
+| `apps/connector/lib/quota_connector.dart`                       | Export the three new files                                                                    |
+| `apps/mobile/lib/src/quota_state.dart`                          | `QuotaService`, `QuotaComponent`, version gate at 2                                           |
+| `apps/mobile/lib/src/quota_screen.dart`                         | The service line                                                                              |
+| `README.md`                                                     | Scope paragraph, command section, fourth LaunchAgent                                          |
+| `docs/notes/2026-09-04-provider-status-capture-verification.md` | One real poll through the scheduled command                                                   |
 
 ---
 
 ### Task 1: Feed client
 
 **Files:**
+
 - Create: `apps/connector/lib/src/provider_status_feed_client.dart`
 - Test: `apps/connector/test/provider_status_feed_client_test.dart`
 
 **Interfaces:**
+
 - Produces:
   - `const Map<String, String> providerStatusFeeds` keyed `codex`, `claude`
   - `const Map<String, List<String>> watchedProviderComponents` keyed the same
@@ -416,10 +418,12 @@ Message: `feat(connector): read a provider's status feed into watched components
 ### Task 2: Status store
 
 **Files:**
+
 - Create: `apps/connector/lib/src/sqlite_provider_status_store.dart`
 - Test: `apps/connector/test/sqlite_provider_status_store_test.dart`
 
 **Interfaces:**
+
 - Consumes: `ProviderStatusPoll`, `ProviderStatusPollStatus`, `ProviderStatusComponent` from Task 1.
 - Produces: `final class SqliteProviderStatusStore { static SqliteProviderStatusStore open(String databasePath); void savePoll(ProviderStatusPoll poll); void saveFailure({required String provider, required DateTime observedAt, required String errorCategory}); void close(); }`
 
@@ -748,6 +752,7 @@ Message: `feat(connector): store provider status polls under the capture invaria
 ### Task 3: Command and dispatch
 
 **Files:**
+
 - Create: `apps/connector/lib/src/capture_provider_status_command.dart`
 - Modify: `apps/connector/bin/quota_connector.dart` (add a dispatch block before the `unsupported_command` fallback)
 - Modify: `apps/connector/lib/quota_connector.dart` (three exports)
@@ -755,6 +760,7 @@ Message: `feat(connector): store provider status polls under the capture invaria
 - Test: `apps/connector/test/capture_provider_status_cli_test.dart`
 
 **Interfaces:**
+
 - Consumes: `ProviderStatusFeedClient`, `ProviderStatusPoll`, `ProviderStatusFailure`, `providerStatusFeeds` from Task 1; `SqliteProviderStatusStore` from Task 2.
 - Produces: `typedef ProviderStatusRead = Future<ProviderStatusPoll> Function(String provider)`; `final class CaptureProviderStatusCommand { CaptureProviderStatusCommand({ProviderStatusRead? readStatus, DateTime Function()? clock}); Future<CaptureProviderStatusCommandResult> run(List<String> arguments); }`; `CaptureProviderStatusCommandResult { int exitCode; Map<String, Object?> payload; }`.
 
@@ -1120,11 +1126,13 @@ Message: `feat(connector): add capture-provider-status`
 ### Task 4: Export `service` under schema version 2
 
 **Files:**
+
 - Modify: `apps/connector/lib/src/sqlite_client_state_reader.dart` (default `schemaVersion` to 2; add `_service`; attach it in `_claudeProvider` and `_codexProvider`)
 - Test: `apps/connector/test/export_state_command_test.dart` (add tests)
 - Test: `apps/connector/test/inspect_latest_cli_test.dart` (add one test)
 
 **Interfaces:**
+
 - Consumes: the tables from Task 2 by name.
 - Produces: each provider map gains `'service': Map<String, Object?>?` with keys `observedAt` (ISO string), `poll` (`{'status', 'error'}`), `components` (list of `{'name', 'status'}`). `service` is null when the attempts table is absent or holds no row for that provider.
 
@@ -1416,10 +1424,12 @@ This commit alone breaks the installed app, which refuses version 2. Task 5 land
 ### Task 5: App parser
 
 **Files:**
+
 - Modify: `apps/mobile/lib/src/quota_state.dart`
 - Test: `apps/mobile/test/quota_state_test.dart`
 
 **Interfaces:**
+
 - Produces: `const supportedSchemaVersion = 2`; `final class QuotaComponent { String name; String status; bool get isOperational; }`; `final class QuotaService { DateTime observedAt; QuotaCapture poll; List<QuotaComponent> components; bool isStaleAt(DateTime now); }`; `QuotaProvider.service` of type `QuotaService?`.
 
 - [ ] **Step 1: Update the fixture and write the failing tests**
@@ -1602,10 +1612,12 @@ Message: `feat(mobile): parse service under schema version 2`
 ### Task 6: App service line
 
 **Files:**
+
 - Modify: `apps/mobile/lib/src/quota_screen.dart`
 - Test: `apps/mobile/test/quota_screen_test.dart`, `apps/mobile/test/widget_test.dart`
 
 **Interfaces:**
+
 - Consumes: `QuotaService`, `QuotaComponent`, `QuotaProvider.service` from Task 5.
 
 - [ ] **Step 1: Fix the fixtures and write the failing tests**
@@ -1853,6 +1865,7 @@ Message: `feat(mobile): attribute a failing capture with the provider's status`
 ### Task 7: README and dictionary
 
 **Files:**
+
 - Modify: `README.md` (the `## Current scope` paragraph at lines 14 to 21; a new `## Capture provider status` section after `## Export state for a client`; the `## Verify locally` block if a test file name needs listing)
 - Modify: `.cspell/custom-dictionary.txt` only if cspell reports a word
 
@@ -1877,7 +1890,7 @@ The request carries no credential, no cookie, no identifier, and no header beyon
 
 After the `## Export state for a client` section and before `## Measured behavior`:
 
-```markdown
+````markdown
 ## Capture provider status
 
 When a capture fails, the failure category alone says nothing about whose fault it is. This command records what the provider's own status page says about the components the captures depend on:
@@ -1908,7 +1921,7 @@ Scheduling is a manual step, like the other three jobs. A fourth LaunchAgent at 
 <key>StartInterval</key>
 <integer>300</integer>
 ```
-```
+````
 
 - [ ] **Step 3: Update the export section**
 
@@ -1965,6 +1978,7 @@ Expected: every command exits 0.
 Everything here writes outside the repository. Announce each step in one line before running it. `uptime` first; a load average well above the core count means wait.
 
 **Files:**
+
 - Create: `docs/notes/2026-09-04-provider-status-capture-verification.md`
 - Create on this machine: `$HOME/Library/LaunchAgents/com.dongminyu.quota-connector.status.plist`
 

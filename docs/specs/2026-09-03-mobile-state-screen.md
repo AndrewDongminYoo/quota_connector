@@ -31,14 +31,14 @@ The client computes exactly one thing the document cannot carry: how old the doc
 
 The screen distinguishes six outcomes, and the last two are per provider rather than for the whole document:
 
-| State | Cause | What it says |
-| --- | --- | --- |
-| Absent | No file at the path | Nothing exported yet |
-| Unreadable | Missing or malformed JSON, or a contract violation | The document could not be read |
-| Unsupported | `schemaVersion` the app does not know | The app is too old for this document, naming both versions |
-| Stale | `generatedAt` older than two capture intervals, so 10 minutes | The Mac stopped reporting, with the age |
-| Current | Everything else | The windows |
-| Capture failing | A provider whose `capture.status` is not `complete` | That provider's own numbers are behind, with the error category |
+| State           | Cause                                                         | What it says                                                    |
+| --------------- | ------------------------------------------------------------- | --------------------------------------------------------------- |
+| Absent          | No file at the path                                           | Nothing exported yet                                            |
+| Unreadable      | Missing or malformed JSON, or a contract violation            | The document could not be read                                  |
+| Unsupported     | `schemaVersion` the app does not know                         | The app is too old for this document, naming both versions      |
+| Stale           | `generatedAt` older than two capture intervals, so 10 minutes | The Mac stopped reporting, with the age                         |
+| Current         | Everything else                                               | The windows                                                     |
+| Capture failing | A provider whose `capture.status` is not `complete`           | That provider's own numbers are behind, with the error category |
 
 Unsupported is a refusal rather than a best effort. A client that renders an unknown version guesses at quota state, and a confident wrong number is worse than an admitted gap.
 

@@ -26,11 +26,11 @@ The Work focus mode was active throughout, which suppresses banners and which th
 
 A copy of the live database was used so the operator's own state stayed untouched, which was confirmed by listing its tables afterwards.
 
-| Run | Result |
-| --- | --- |
+| Run                                | Result                                       |
+| ---------------------------------- | -------------------------------------------- |
 | First run against existing history | `backfilled: true`, 16 recorded, 0 delivered |
-| Second run with nothing new | 0 recorded, 0 delivered |
-| Two rows released, third run | 2 recorded, 2 delivered |
+| Second run with nothing new        | 0 recorded, 0 delivered                      |
+| Two rows released, third run       | 2 recorded, 2 delivered                      |
 
 The 16 backfilled rows were 13 Claude five-hour, 1 Claude seven-day, and 2 Codex primary re-issues, which matches the counts `inspect-resets` reports for the same database.
 The two released rows produced two notification records at 13:13:16 KST, which is the full path from stored observation to Notification Center through the built CLI bundle.
@@ -68,11 +68,11 @@ Its plist mirrors the shape the delivery probe verified rather than the capture 
 
 The first scheduled run backfilled 16 rows and delivered nothing, which is the burst guard working on real data:
 
-| Provider | Window | Rows |
-| --- | --- | ---: |
-| Claude | `fiveHour` | 13 |
-| Claude | `sevenDay` | 1 |
-| Codex | `codex:primary` | 2 |
+| Provider | Window          | Rows |
+| -------- | --------------- | ---: |
+| Claude   | `fiveHour`      |   13 |
+| Claude   | `sevenDay`      |    1 |
+| Codex    | `codex:primary` |    2 |
 
 A second run recorded nothing further, and the installed binary was separately proven to deliver by releasing two rows on a scratch copy: two notification records appeared at 13:34:37 KST while the live table stayed at 16 rows and zero deliveries.
 

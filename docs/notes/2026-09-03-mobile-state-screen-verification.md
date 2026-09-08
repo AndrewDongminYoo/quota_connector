@@ -11,13 +11,13 @@ This is the check the monorepo exists for, and it was run rather than assumed: t
 
 Every field landed where the spec says it should:
 
-| Provider | Window | Used | Boundary | Deadline shown | Projection |
-| --- | --- | ---: | --- | --- | --- |
-| Claude | `fiveHour` | 10% | fixed | yes | 79.7% at reset |
-| Claude | `sevenDay` | 71% | fixed | yes | runs out 2026-09-04 12:23 KST |
-| Codex | `codex:primary` | 79% | fixed | yes | runs out 2026-09-04 15:57 KST |
-| Codex | second bucket, primary | 0% | sliding | no | withheld, 280 observations |
-| Codex | second bucket, secondary | 0% | sliding | no | withheld, 280 observations |
+| Provider | Window                   | Used | Boundary | Deadline shown | Projection                    |
+| -------- | ------------------------ | ---: | -------- | -------------- | ----------------------------- |
+| Claude   | `fiveHour`               |  10% | fixed    | yes            | 79.7% at reset                |
+| Claude   | `sevenDay`               |  71% | fixed    | yes            | runs out 2026-09-04 12:23 KST |
+| Codex    | `codex:primary`          |  79% | fixed    | yes            | runs out 2026-09-04 15:57 KST |
+| Codex    | second bucket, primary   |   0% | sliding  | no             | withheld, 280 observations    |
+| Codex    | second bucket, secondary |   0% | sliding  | no             | withheld, 280 observations    |
 
 Both sliding windows report no deadline and carry withheld projections, which is the case that would have gone wrong had the client re-derived any of this.
 The freshly written document was not stale, as expected.
@@ -52,12 +52,12 @@ The connector's own gates were untouched by this change.
 
 The app was built, installed and launched on a booted iPhone 17 Pro simulator running iOS 26.5, and driven through four states with the connector writing straight into the app's container.
 
-| State | How it was produced | What appeared |
-| --- | --- | --- |
-| Absent | Launched before any document existed | Nothing exported yet |
-| Current | `export-state` written into the app container | Freshness, both providers, five windows |
-| Stale | `generatedAt` moved back 3h 20m | The Mac stopped reporting, with the age |
-| Capture failing | The Codex capture status set to failed | Reported on the Codex card while the staleness notice stayed separate |
+| State           | How it was produced                           | What appeared                                                         |
+| --------------- | --------------------------------------------- | --------------------------------------------------------------------- |
+| Absent          | Launched before any document existed          | Nothing exported yet                                                  |
+| Current         | `export-state` written into the app container | Freshness, both providers, five windows                               |
+| Stale           | `generatedAt` moved back 3h 20m               | The Mac stopped reporting, with the age                               |
+| Capture failing | The Codex capture status set to failed        | Reported on the Codex card while the staleness notice stayed separate |
 
 The current state showed what the export intends to say: countdowns and projections on the three fixed windows, and on both sliding windows no countdown, the sentence that their reset time is not a deadline, and a withheld projection.
 

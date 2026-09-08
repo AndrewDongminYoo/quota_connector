@@ -9,13 +9,13 @@ It excludes session data and working paths, and it quotes the quota figures that
 
 Run against the live database at 14:34 KST with the built bundle, the document came to 1,219 bytes and held five windows:
 
-| Provider | Window | Used | Boundary | At reset | Runs out |
-| --- | --- | ---: | --- | ---: | --- |
-| Claude | `fiveHour` | 54% | fixed | 84.1% | no |
-| Claude | `sevenDay` | 56% | fixed | 100% | 2026-09-04 13:50 KST |
-| Codex | `codex:primary` | 71% | fixed | 100% | 2026-09-04 12:48 KST |
-| Codex | second bucket, primary | 0% | sliding | withheld | withheld |
-| Codex | second bucket, secondary | 0% | sliding | withheld | withheld |
+| Provider | Window                   | Used | Boundary | At reset | Runs out             |
+| -------- | ------------------------ | ---: | -------- | -------: | -------------------- |
+| Claude   | `fiveHour`               |  54% | fixed    |    84.1% | no                   |
+| Claude   | `sevenDay`               |  56% | fixed    |     100% | 2026-09-04 13:50 KST |
+| Codex    | `codex:primary`          |  71% | fixed    |     100% | 2026-09-04 12:48 KST |
+| Codex    | second bucket, primary   |   0% | sliding  | withheld | withheld             |
+| Codex    | second bucket, secondary |   0% | sliding  | withheld | withheld             |
 
 Two of those are real warnings that no existing command surfaced: at the pace of the last 24 hours, both the Claude seven-day window and the main Codex bucket reach their limit roughly a day from now, and the Codex one does so four days before its window turns over.
 Both sliding windows were classified correctly and carry withheld projections with their true sample counts, which is the case the whole classification exists for.
@@ -24,12 +24,12 @@ Both sliding windows were classified correctly and carry withheld projections wi
 
 Over the 24 hours to 2026-09-03, transitions between consecutive observations divided cleanly:
 
-| Series | Transitions | Held | Moved with the clock |
-| --- | ---: | ---: | ---: |
-| `codex/primary` | 277 | 273 | 0 |
-| Second Codex bucket, primary | 277 | 0 | 277 |
-| Second Codex bucket, secondary | 277 | 0 | 277 |
-| Claude five-hour | 122 | 118 | 0 |
+| Series                         | Transitions | Held | Moved with the clock |
+| ------------------------------ | ----------: | ---: | -------------------: |
+| `codex/primary`                |         277 |  273 |                    0 |
+| Second Codex bucket, primary   |         277 |    0 |                  277 |
+| Second Codex bucket, secondary |         277 |    0 |                  277 |
+| Claude five-hour               |         122 |  118 |                    0 |
 
 A sliding series never holds even once, which is why one held transition is enough to decide `fixed` and why an absence of slides is the wrong test.
 The four non-holds on `codex/primary` are the genuine re-issues `inspect-resets` already reports; they read as jumps rather than as slides, so they do not disturb the verdict.

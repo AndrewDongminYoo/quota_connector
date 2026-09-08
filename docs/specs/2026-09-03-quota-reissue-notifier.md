@@ -29,9 +29,9 @@ The README states that an `early` re-issue "is the subset a notifier should act 
 That claim is correct about anomalies and wrong as a notification trigger, measured against the live database on 2026-09-03 over roughly six days of captures:
 
 | Provider | Re-issues | Early | On schedule |
-| --- | ---: | ---: | ---: |
-| Claude | 14 | 0 | 14 |
-| Codex | 2 | 2 | 0 |
+| -------- | --------: | ----: | ----------: |
+| Claude   |        14 |     0 |          14 |
+| Codex    |         2 |     2 |           0 |
 
 An early-only trigger would have delivered two notifications in six days and would never have fired for Claude, which is the provider the operator observes continuously through the status line.
 The broader trigger delivers roughly two or three notifications a day, and `early` stays useful as a word in the message rather than as a filter.
