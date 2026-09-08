@@ -61,7 +61,7 @@ void main() {
   test('loads the encoded iCloud Documents registration path', () async {
     final documentDirectory = Directory(
       '${temporaryDirectory.path}/Library/Mobile Documents/'
-      'iCloud~com~dongminyu~quotaconnector/Documents',
+      'iCloud~kr~donminzzi~quotaconnector/Documents',
     );
     await documentDirectory.create(recursive: true);
     final file = await writeRegistration(

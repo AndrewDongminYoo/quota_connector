@@ -4,7 +4,7 @@
 
 Approved on 2026-09-04 as the first remote notification delivery for the iPhone client.
 The approval covers APNs delivery from the operator's Mac for provider-reported service state only.
-It also covers automatic device registration through a private iCloud Documents container.
+It also covers automatic device registration through an iCloud Documents container in the operator's account.
 
 This spec supersedes the notification non-goal in `docs/specs/2026-09-04-provider-status-capture.md` for this bounded delivery.
 It does not change the provider status capture contract.
@@ -109,8 +109,12 @@ This behavior provides at-most-once send attempts, not guaranteed delivery.
 
 ## Registration document
 
-The iPhone app uses Push Notifications and a private iCloud Documents container.
-The implementation uses the container identifier `iCloud.com.dongminyu.quotaconnector`.
+The iPhone app uses Push Notifications and an iCloud Documents container in the operator's account.
+The container publishes its Documents folder to iCloud Drive as `Quota Mobile`.
+The registration document is visible in Files and Finder and can be opened through their document interfaces.
+This setting does not create a public sharing link.
+The monitor keeps the device token out of SQLite and command output.
+The implementation uses the container identifier `iCloud.kr.donminzzi.quotaconnector`.
 
 After notification permission is authorized, the app registers with APNs on each launch.
 The app converts the returned binary token to lowercase hexadecimal text.
@@ -168,7 +172,7 @@ The app adds no background task and no direct provider network request.
 
 The Mac reads the APNs signing key and its metadata from macOS Keychain.
 The metadata includes the Apple team identifier, key identifier, and APNs topic.
-The APNs topic is the app bundle identifier `com.dongminyu.quotaconnector`.
+The APNs topic is the app bundle identifier `kr.donminzzi.quotaconnector`.
 
 The connector signs provider tokens with ES256.
 It reuses a provider token for 20 minutes through a Keychain-backed cache.
@@ -217,7 +221,7 @@ It does not set an explicit alert title, so iOS uses the app identity for the no
 quota_connector monitor-provider-status --json --database <absolute path> [--registration-file <absolute path>]
 ```
 
-Production registration discovery uses the private iCloud container.
+Production registration discovery uses the operator's iCloud Drive container.
 Local development can add an explicit registration-file override.
 Production scheduling does not use the override.
 

@@ -98,7 +98,7 @@ final class KeychainApnsCredentialSource implements ApnsCredentialSource {
         teamId: await _read('team-id'),
         keyId: await _read('key-id'),
         topic: await _read('topic'),
-        signingKeyPem: await _read('signing-key'),
+        signingKeyPem: await _readSigningKey(),
       );
       final cachedValue = await _readOptional('provider-token');
       final cachedIssuedAtText = await _readOptional(
@@ -174,6 +174,21 @@ final class KeychainApnsCredentialSource implements ApnsCredentialSource {
     return value.isEmpty ? null : value;
   }
 
+  Future<String> _readSigningKey() async {
+    final value = await _read('signing-key');
+    if (!_asciiHex.hasMatch(value)) {
+      return value;
+    }
+    if (value.length.isOdd) {
+      throw const _CredentialUnavailable();
+    }
+    final bytes = <int>[];
+    for (var offset = 0; offset < value.length; offset += 2) {
+      bytes.add(int.parse(value.substring(offset, offset + 2), radix: 16));
+    }
+    return utf8.decode(bytes);
+  }
+
   Future<void> _write(String account, String value) async {
     final result = await _run('/usr/bin/security', [
       'add-generic-password',
@@ -203,11 +218,12 @@ final class KeychainApnsCredentialSource implements ApnsCredentialSource {
   }
 }
 
-const _service = 'com.dongminyu.quotaconnector.apns';
+const _service = 'kr.donminzzi.quotaconnector.apns';
 const _providerTokenLifetimeSeconds = 20 * 60;
 const _missingItemExitCode = 44;
 const _processTerminationTimeout = Duration(seconds: 1);
 final _asciiDecimal = RegExp(r'^[0-9]+$');
+final _asciiHex = RegExp(r'^[0-9a-fA-F]+$');
 
 String _removeTransportLineEnding(String output) {
   if (output.endsWith('\r\n')) {

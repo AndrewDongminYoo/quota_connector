@@ -184,7 +184,9 @@ final class PushRegistrationCoordinatorTests: XCTestCase {
 }
 
 private final class Dependencies {
-  let fixtureContainer = URL(fileURLWithPath: "/private/fixture/iCloud.com.dongminyu.quotaconnector")
+  let fixtureContainer = URL(
+    fileURLWithPath: "/private/fixture/iCloud.kr.donminzzi.quotaconnector"
+  )
   var authorizationStatus: UNAuthorizationStatus = .notDetermined
   var authorizationGranted = false
   var authorizationRequestCount = 0

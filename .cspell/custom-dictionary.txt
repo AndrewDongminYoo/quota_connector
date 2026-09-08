@@ -4,6 +4,7 @@ coalescible
 CODESIGNING
 Cowork
 dongminyu
+donminzzi
 HMAC
 lookback
 lproj

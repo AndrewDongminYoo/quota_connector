@@ -7,7 +7,7 @@ abstract interface class PushRegistrationSource {
   PushRegistrationLoadResult load({String? overridePath});
 }
 
-/// Reads the latest registration document from the private iCloud container.
+/// Reads the latest registration document from the operator's iCloud container.
 final class ICloudPushRegistrationSource implements PushRegistrationSource {
   const ICloudPushRegistrationSource({String? homeDirectory})
     : _homeDirectory = homeDirectory;
@@ -32,7 +32,7 @@ final class ICloudPushRegistrationSource implements PushRegistrationSource {
   }
 }
 
-const _iCloudContainerIdentifier = 'iCloud.com.dongminyu.quotaconnector';
+const _iCloudContainerIdentifier = 'iCloud.kr.donminzzi.quotaconnector';
 const _registrationFileName = 'push-registration.json';
 final _lowercaseHexadecimal = RegExp(r'^[0-9a-f]+$');
 
