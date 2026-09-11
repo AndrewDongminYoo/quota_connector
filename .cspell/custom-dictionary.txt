@@ -7,11 +7,8 @@ dongminyu
 donminzzi
 HMAC
 lookback
-lproj
 osascript
-pinact
 quotaconnector
 statusline
 Statuspage
-subosito
 unixepoch
