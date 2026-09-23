@@ -5,10 +5,7 @@ name: Mobile
 # still spell-checked and a connector-only change never pays for a Flutter
 # install.
 on:
-  pull_request:
-    paths:
-      - apps/mobile/**
-      - .github/workflows/mobile.yml
+  workflow_dispatch:
   push:
     branches:
       - main
