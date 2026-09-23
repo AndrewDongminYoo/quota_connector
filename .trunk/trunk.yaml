@@ -24,9 +24,9 @@ lint:
       paths: ["**/codex_app_server_0_150_0_schema/**/*.json"]
   enabled:
     - grype@0.110.0
-    - pinact@4.0.0
+    - pinact@4.1.1: { commands: [lint, upgrade] }
     - actionlint@1.7.8
-    - checkov@3.3.16
+    - checkov@3.3.17
     - git-diff-check
     - markdownlint@0.49.1
     - osv-scanner@2.2.4
