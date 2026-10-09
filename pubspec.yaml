@@ -2,7 +2,7 @@ name: connector_workspace
 publish_to: none
 
 environment:
-  sdk: ^3.13.0
+  sdk: ^3.13.5
 
 workspace:
   - apps/connector
