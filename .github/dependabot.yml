@@ -5,7 +5,6 @@ updates:
     schedule:
       interval: weekly
       day: monday
-      timezone: Asia/Seoul
     open-pull-requests-limit: 3
     groups:
       github-actions-minor-patch:
@@ -25,7 +24,6 @@ updates:
     schedule:
       interval: weekly
       day: monday
-      timezone: Asia/Seoul
     open-pull-requests-limit: 3
     groups:
       pub-minor-patch:
