@@ -3,9 +3,9 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
-    open-pull-requests-limit: 3
+      interval: monthly
+      timezone: Asia/Seoul
+    open-pull-requests-limit: 1
     groups:
       # Every version update, majors included, in one PR; CI runs the actions it bumps.
       github-actions:
@@ -22,7 +22,9 @@ updates:
     schedule:
       interval: weekly
       day: monday
-    open-pull-requests-limit: 3
+      timezone: Asia/Seoul
+    # Version updates are off for this private repository (operator, 2026-10-25); security updates still open.
+    open-pull-requests-limit: 0
     ignore:
       # Runtime majors without a security fix stay off (operator, 2026-10-24); http2 3.1.0 came as #9.
       # update-types limits this to version updates; security updates still open.
