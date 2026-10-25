@@ -4,6 +4,7 @@ updates:
     directory: /
     schedule:
       interval: monthly
+      timezone: Asia/Seoul
     open-pull-requests-limit: 1
     groups:
       # Every version update, majors included, in one PR; CI runs the actions it bumps.
@@ -21,6 +22,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
+      timezone: Asia/Seoul
     # Version updates are off for this private repository (operator, 2026-10-25); security updates still open.
     open-pull-requests-limit: 0
     ignore:
