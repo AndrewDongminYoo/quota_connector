@@ -27,7 +27,7 @@
   "allowCompoundWords": false,
   "enableGlobDot": true,
   "useGitignore": true,
-  "ignoreWords": ["plaintext"],
+  "ignoreWords": ["plaintext", "timezone"],
   "ignorePaths": [
     ".git",
     ".gitignore",
