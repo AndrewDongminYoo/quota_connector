@@ -28,7 +28,7 @@ updates:
     ignore:
       # Runtime majors without a security fix stay off (operator, 2026-10-24); http2 3.1.0 came as #9.
       # update-types limits this to version updates; security updates still open.
-      - dependency-name: "http2"
+      - dependency-name: http2
         update-types:
           - version-update:semver-major
     groups:
