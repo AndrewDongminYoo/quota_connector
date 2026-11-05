@@ -7,3 +7,5 @@ environment:
 workspace:
   - apps/connector
   - packages/quota_core
+
+scripts: merry.yaml
