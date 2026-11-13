@@ -1,7 +1,7 @@
 import 'dart:convert';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:quota_mobile/src/push_registration.dart';
 import 'package:quota_mobile/src/quota_screen.dart';
 import 'package:quota_mobile/src/quota_state_source.dart';
