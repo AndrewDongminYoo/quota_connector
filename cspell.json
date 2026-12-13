@@ -40,6 +40,6 @@
     "apps/mobile/ios/Runner/Base.lproj/**",
     "apps/mobile/ios/Runner/Assets.xcassets/**"
   ],
-  "words": ["Dongmin"],
+  "words": ["Dongmin", "iphonesimulator"],
   "ignoreRegExpList": ["/\\b[0-9A-Z]{26}\\b/g"]
 }
