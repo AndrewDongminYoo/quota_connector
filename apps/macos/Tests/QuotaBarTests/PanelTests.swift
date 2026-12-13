@@ -1,0 +1,88 @@
+import SwiftUI
+import Testing
+
+@testable import QuotaBar
+
+@MainActor @Test func panelLayout() throws {
+  let store = Store()
+  let state = try QuotaState.read(Data(sample.utf8))
+  store.now = state.generatedAt
+  store.state = state
+  store.message = nil
+  for mode in [ColorScheme.light, .dark] {
+    let view = Panel(store: store).environment(\.colorScheme, mode)
+    let renderer = ImageRenderer(content: view)
+    renderer.scale = 2
+    let image = try #require(renderer.cgImage)
+    #expect(image.width == 760)
+    #expect(image.height < 800)
+    if let directory = ProcessInfo.processInfo.environment["QUOTA_PREVIEW"] {
+      let png = try #require(
+        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+      try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("Quota-\(mode).png"))
+    }
+  }
+}
+
+@MainActor @Test func readsAtomicReplacement() async throws {
+  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+  try Data(sample.utf8).write(to: url, options: .atomic)
+  defer { try? FileManager.default.removeItem(at: url) }
+  let store = Store()
+  store.load(url, interval: .milliseconds(30))
+  for expected in [80.0, 95.0] {
+    if expected == 95 {
+      try Data(sample.replacing(":80,", with: ":95,").utf8).write(to: url, options: .atomic)
+    }
+    for _ in 0..<100 {
+      if store.providers.first?.weeklyUsage == expected { break }
+      try await Task.sleep(for: .milliseconds(10))
+    }
+    try #require(store.providers.first?.weeklyUsage == expected)
+  }
+}
+
+@MainActor @Test func windowOwnsCorners() throws {
+  let renderer = ImageRenderer(content: Panel(store: Store()))
+  let image = try #require(renderer.cgImage)
+  let bitmap = NSBitmapImageRep(cgImage: image)
+  let corner = try #require(bitmap.colorAt(x: 0, y: 0))
+  #expect(corner.alphaComponent == 1)
+}
+
+@MainActor @Test func menuBarImageFitsBothProviders() throws {
+  let providers = try QuotaState.read(Data(sample.utf8)).providers
+  let image = try #require(menuBarImage(providers, warning: false))
+  if let directory = ProcessInfo.processInfo.environment["QUOTA_PREVIEW"] {
+    let bitmap = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
+    let png = try #require(
+      NSBitmapImageRep(cgImage: bitmap).representation(using: .png, properties: [:]))
+    try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("Menu.png"))
+  }
+  #expect(image.isTemplate)
+  #expect(image.size.height == 16)
+  #expect(image.size.width > 80)
+  let single = try #require(menuBarImage([providers[0]], warning: false))
+  #expect(image.size.width > single.size.width + 30)
+}
+
+@MainActor @Test func accountsAreDistinctAndUnassignedHistoryIsNotDoubleCounted() throws {
+  let store = Store()
+  let key = String(repeating: "a", count: 64)
+  let other = String(repeating: "b", count: 64)
+  let json = """
+    {"schemaVersion":2,"generatedAt":"2026-12-13T08:00:00Z","providers":[
+      {"provider":"codex","observedAt":"2026-12-13T07:00:00Z","windows":[]}],"otherAccounts":[
+      {"provider":"codex","accountKey":"\(key)","observedAt":"2026-12-13T07:30:00Z","windows":[]},
+      {"provider":"codex","accountKey":"\(other)","observedAt":"2026-12-13T08:00:00Z","windows":[]}
+    ]}
+    """
+  store.state = try QuotaState.read(Data(json.utf8))
+  #expect(store.providers.count == 3)
+  #expect(store.menuProviders.map { $0.accountLabel([:]) } == ["AAAA", "BBBB"])
+  let labels = ["codex/" + key: "개인", "codex/" + other: "업무"]
+  #expect(store.menuProviders.map { $0.accountLabel(labels) } == ["개인", "업무"])
+  #expect(throws: (any Error).self) {
+    try QuotaState.read(Data(json.replacing(other, with: key).utf8))
+  }
+}

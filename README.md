@@ -196,6 +196,31 @@ A client that does not recognize the version should say so rather than render a 
 
 Scheduling the export is a manual step, the same as the notifier's, and `docs/specs/2026-09-03-client-state-export.md` holds the full contract.
 
+### Run the macOS menu bar client
+
+On macOS 14 or later with Swift 6, run these commands from the repository root.
+
+```sh
+swift test --package-path apps/macos
+apps/macos/build-app.sh
+open apps/macos/.build/QuotaBar.app
+```
+
+Click Quota in the menu bar and choose the exported JSON file.
+To open a specific file at launch, append `--args /absolute/path/to/quota-state.json` to the open command.
+QuotaBar keeps the selection in memory and rereads the file every 30 seconds.
+It does not schedule exports or collect usage.
+
+The latest observation for each service stays in `providers` for existing readers.
+QuotaBar also reads `otherAccounts` and distinguishes entries by their optional `accountKey` HMAC.
+Use the four-character account menu to assign a local personal or work label.
+The menu bar hides unassigned history once identified observations exist for that provider.
+The panel retains the last observation time for each account in the 24-hour export window.
+The menu percentage and panel bar show the remaining percentage for the Claude seven-day window or a Codex window with `windowDurationMins` equal to 10080 in the main bucket.
+A missing weekly window or a legacy Codex export without durations displays a dash.
+The panel highlights a weekly balance of 10% or less and flags exports older than ten minutes.
+The panel shows reset times only for fixed boundaries.
+
 ## Capture provider status
 
 When a capture fails, the failure category alone does not identify the cause.
