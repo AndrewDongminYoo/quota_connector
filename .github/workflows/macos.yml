@@ -33,7 +33,12 @@ jobs:
       - name: Build QuotaBar and check bundled resources
         run: |
           ./build-app.sh
-          logos=.build/QuotaBar.app/Contents/Resources/QuotaBar_QuotaBar.bundle/Contents/Resources/Logos
+          bundle=.build/QuotaBar.app/Contents/Resources/QuotaBar_QuotaBar.bundle
+          logos="$bundle/Logos"
+          if [ -d "$bundle/Contents/Resources" ]; then
+            logos="$bundle/Contents/Resources/Logos"
+          fi
+          echo "Checking $logos"
           for file in claude.svg codex.svg LICENSE; do
             cmp "Sources/QuotaBar/Logos/$file" "$logos/$file"
           done
