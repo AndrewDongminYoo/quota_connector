@@ -39,12 +39,18 @@ final class IngestClaudeStatuslineCommand {
           observedAt: options.observedAt ?? DateTime.now().toUtc(),
           installationSecret: store.installationSecret,
         );
-        final latest = store.latestObservedAt();
+        final user = decoded['account_uuid'];
+        final org = decoded['organization_uuid'];
+        final account =
+            user is String && user.isNotEmpty && org is String && org.isNotEmpty
+            ? accountKey(store.installationSecret, 'claude', user, org)
+            : null;
+        final latest = store.latestObservedAt(account: account);
         if (latest != null &&
             snapshot.observedAt.difference(latest) < captureInterval) {
           return const IngestCommandResult.skipped();
         }
-        store.save(snapshot);
+        store.save(snapshot, account: account);
       } finally {
         store.close();
       }

@@ -15,3 +15,17 @@ bool tableExists(Database database, String tableName) {
       )
       .isNotEmpty;
 }
+
+bool hasAccountKey(Database db, String table) => db.select(
+  'SELECT 1 FROM pragma_table_info(?) WHERE name = ?',
+  [table, 'account_key'],
+).isNotEmpty;
+
+void ensureAccountKey(Database db, String table) {
+  if (!hasAccountKey(db, table)) {
+    db.execute('ALTER TABLE $table ADD COLUMN account_key TEXT');
+  }
+}
+
+String accountColumn(Database db, String table) =>
+    hasAccountKey(db, table) ? 'account_key' : 'NULL';

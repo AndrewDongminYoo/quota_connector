@@ -5,10 +5,13 @@ CODESIGNING
 Cowork
 dongminyu
 donminzzi
+evenodd
 HMAC
 lookback
+LSUIElement
 osascript
 quotaconnector
 statusline
 Statuspage
 unixepoch
+uppercased

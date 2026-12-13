@@ -1,9 +1,10 @@
 import 'dart:io';
-import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:quota_core/quota_core.dart';
 import 'package:sqlite3/sqlite3.dart';
+
+import 'installation_secret.dart';
+import 'sqlite_table_support.dart';
 
 final class SqliteQuotaSnapshotStore {
   SqliteQuotaSnapshotStore._(this._database, this.installationSecret);
@@ -27,44 +28,45 @@ final class SqliteQuotaSnapshotStore {
         seven_day_resets_at_ms INTEGER
       )
     ''');
-    database.execute('''
-      CREATE TABLE IF NOT EXISTS connector_metadata (
-        key TEXT PRIMARY KEY,
-        value BLOB NOT NULL
-      )
-    ''');
+    ensureAccountKey(database, 'quota_snapshots');
     return SqliteQuotaSnapshotStore._(
       database,
-      _loadOrCreateInstallationSecret(database),
+      loadOrCreateInstallationSecret(database),
     );
   }
 
-  DateTime? latestObservedAt() {
-    final latest = _database.select('''
+  DateTime? latestObservedAt({String? account}) {
+    final latest = _database
+        .select(
+          '''
           SELECT MAX(observed_at_ms) AS latest
           FROM quota_snapshots
-          WHERE provider = 'claude'
-        ''').single['latest'];
+          WHERE provider = 'claude' AND account_key IS ?
+        ''',
+          [account],
+        )
+        .single['latest'];
     return latest is int
         ? DateTime.fromMillisecondsSinceEpoch(latest, isUtc: true)
         : null;
   }
 
-  void save(ClaudeStatuslineSnapshot snapshot) {
+  void save(ClaudeStatuslineSnapshot snapshot, {String? account}) {
     _database.execute(
       '''
         INSERT INTO quota_snapshots (
           provider,
-          session_key,
+          account_key, session_key,
           observed_at_ms,
           five_hour_used_percentage,
           five_hour_resets_at_ms,
           seven_day_used_percentage,
           seven_day_resets_at_ms
-        ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ''',
       [
         snapshot.provider,
+        account,
         snapshot.sessionKey,
         snapshot.observedAt.millisecondsSinceEpoch,
         snapshot.fiveHour?.usedPercentage,
@@ -81,35 +83,3 @@ final class SqliteQuotaSnapshotStore {
 }
 
 int? _milliseconds(DateTime? value) => value?.millisecondsSinceEpoch;
-
-List<int> _loadOrCreateInstallationSecret(Database database) {
-  const key = 'installation_secret_v1';
-  final existing = database.select(
-    'SELECT value FROM connector_metadata WHERE key = ?',
-    [key],
-  );
-  if (existing.isNotEmpty) {
-    return _secretFromRow(existing.single['value']);
-  }
-
-  final generated = Uint8List.fromList(
-    List<int>.generate(32, (_) => Random.secure().nextInt(256)),
-  );
-  database.execute(
-    'INSERT OR IGNORE INTO connector_metadata (key, value) VALUES (?, ?)',
-    [key, generated],
-  );
-
-  final stored = database.select(
-    'SELECT value FROM connector_metadata WHERE key = ?',
-    [key],
-  );
-  return _secretFromRow(stored.single['value']);
-}
-
-List<int> _secretFromRow(Object? value) {
-  if (value is Uint8List && value.length == 32) {
-    return List<int>.unmodifiable(value);
-  }
-  throw StateError('The installation secret is missing or invalid.');
-}

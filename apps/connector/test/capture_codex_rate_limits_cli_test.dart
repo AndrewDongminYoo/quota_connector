@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:quota_connector/src/installation_secret.dart';
+import 'package:quota_core/quota_core.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
@@ -96,6 +98,26 @@ void main() {
     expect(attempt['source_version'], '0.150.0');
     expect(attempt['status'], 'complete');
     expect(attempt['error_category'], isNull);
+    final key = database
+        .select(
+          'SELECT DISTINCT account_key FROM account_quota_window_snapshots',
+        )
+        .single['account_key'];
+    expect(
+      key,
+      accountKey(
+        loadOrCreateInstallationSecret(database),
+        'codex',
+        'fake-id',
+        'routing-id',
+      ),
+    );
+    expect(
+      database
+          .select('SELECT account_key FROM account_quota_capture_attempts')
+          .single['account_key'],
+      key,
+    );
   });
 
   test('records the installed Codex version after a patch update', () async {
@@ -241,10 +263,14 @@ const lines = readline.createInterface({
   input: process.stdin,
   crlfDelay: Infinity,
 });
+let routing = false;
 lines.on('line', (line) => {
   const message = JSON.parse(line);
   if (message.id === 0) {
+    routing = message.params.capabilities?.experimentalApi;
     process.stdout.write(JSON.stringify({ id: 0, result: {} }) + '\\n');
+  } else if (message.method === 'account/read') {
+    process.stdout.write(JSON.stringify({id:message.id,result:{userId:'fake-id',workspaceRouting:routing ? {chatgptAccountId:'routing-id'} : null,account:{type:'chatgpt',workspaceName:'private-workspace'}}}) + '\\n');
   } else if (message.id === 1) {
     process.stdout.write(
       JSON.stringify({ id: 1, result: ${jsonEncode(result)} }) + '\\n',

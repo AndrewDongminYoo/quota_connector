@@ -8,10 +8,16 @@ The first implementation milestone ingests Claude Code status-line quota snapsho
 The connector accepts fixture-compatible Claude status-line JSON, normalizes 5-hour and 7-day quota fields, replaces the raw session identifier with an installation-keyed HMAC, and stores the result locally.
 A quota window carries `resets_at` as epoch seconds or as an ISO-8601 string.
 
-The status line renders far more often than quota state changes, so the connector keeps one Claude observation per five minutes and answers `"skipped": true` for the rest.
+The status line renders far more often than quota state changes, so the connector keeps one Claude observation per account per five minutes and answers `"skipped": true` for the rest.
 That interval matches the Codex capture cadence, which gives both providers the same row density.
 
-The Claude status-line passthrough sends only the normalized quota input to the connector and forwards the original JSON to the existing renderer byte-for-byte.
+The Claude status-line passthrough reads the current account and organization UUIDs from the local Claude configuration and forwards them with the normalized quota input over the local pipe.
+It forwards the original JSON to the existing renderer byte-for-byte.
+A session left open across a login change may still report the previous account's usage.
+Codex pairs the user ID (or email if unavailable) with the account ID from the quota snapshot or the workspace routing ID from `account/read`.
+The collector requests experimental workspace routing metadata and leaves the observation unassigned if the IDs disagree or the identity is incomplete.
+Only the installation-keyed HMAC of the provider and identity is stored as `account_key`.
+Existing observations and captures without identity metadata remain unassigned.
 Connector failures and a 250ms connector timeout do not change the renderer input or the passthrough exit code.
 
 The repository does not install the adapter, the notifier schedule, the export schedule, or edit Claude settings automatically.
@@ -189,6 +195,31 @@ The document uses `schemaVersion` 2 from this release, and the app refuses versi
 A client that does not recognize the version should say so rather than render a guess.
 
 Scheduling the export is a manual step, the same as the notifier's, and `docs/specs/2026-09-03-client-state-export.md` holds the full contract.
+
+### Run the macOS menu bar client
+
+On macOS 14 or later with Swift 6, run these commands from the repository root.
+
+```sh
+swift test --package-path apps/macos
+apps/macos/build-app.sh
+open apps/macos/.build/QuotaBar.app
+```
+
+Click Quota in the menu bar and choose the exported JSON file.
+To open a specific file at launch, append `--args /absolute/path/to/quota-state.json` to the open command.
+QuotaBar keeps the selection in memory and rereads the file every 30 seconds.
+It does not schedule exports or collect usage.
+
+The latest observation for each service stays in `providers` for existing readers.
+QuotaBar also reads `otherAccounts` and distinguishes entries by their optional `accountKey` HMAC.
+Use the four-character account menu to assign a local personal or work label.
+The menu bar hides unassigned history once identified observations exist for that provider.
+The panel retains the last observation time for each account in the 24-hour export window.
+The menu percentage and panel bar show the remaining percentage for the Claude seven-day window or a Codex window with `windowDurationMins` equal to 10080 in the main bucket.
+A missing weekly window or a legacy Codex export without durations displays a dash.
+The panel highlights a weekly balance of 10% or less and flags exports older than ten minutes.
+The panel shows reset times only for fixed boundaries.
 
 ## Capture provider status
 

@@ -46,6 +46,7 @@ final class SqliteQuotaResetReader {
 List<Map<String, Object?>> _readClaude(Database database) {
   final rows = database.select('''
     SELECT
+      ${accountColumn(database, 'quota_snapshots')} AS account_key,
       observed_at_ms,
       five_hour_used_percentage,
       five_hour_resets_at_ms,
@@ -62,19 +63,26 @@ List<Map<String, Object?>> _readClaude(Database database) {
   ];
 
   final events = <Map<String, Object?>>[];
-  for (final (name, usedColumn, resetsColumn) in windows) {
-    final samples = rows
-        .map((row) => _sample(row, usedColumn, resetsColumn))
-        .toList(growable: false);
-    for (final (previous, current, shift) in _reissues(samples)) {
-      events.add({
-        'observedAt': _iso(current.observedAtMs),
-        'window': name,
-        'previousUsedPercent': previous.usedPercent,
-        'usedPercent': current.usedPercent,
-        'resetShiftMinutes': shift,
-        ..._prediction(previous, current),
-      });
+  final groups = <String?, List<Row>>{};
+  for (final row in rows) {
+    groups.putIfAbsent(row['account_key'] as String?, () => []).add(row);
+  }
+  for (final group in groups.entries) {
+    for (final (name, usedColumn, resetsColumn) in windows) {
+      final samples = group.value
+          .map((row) => _sample(row, usedColumn, resetsColumn))
+          .toList(growable: false);
+      for (final (previous, current, shift) in _reissues(samples)) {
+        events.add({
+          'observedAt': _iso(current.observedAtMs),
+          'window': name,
+          if (group.key != null) 'accountKey': group.key,
+          'previousUsedPercent': previous.usedPercent,
+          'usedPercent': current.usedPercent,
+          'resetShiftMinutes': shift,
+          ..._prediction(previous, current),
+        });
+      }
     }
   }
   return _sorted(events, 'window');
@@ -83,6 +91,7 @@ List<Map<String, Object?>> _readClaude(Database database) {
 List<Map<String, Object?>> _readCodex(Database database) {
   final rows = database.select('''
     SELECT
+      ${accountColumn(database, 'account_quota_window_snapshots')} AS account_key,
       observed_at_ms,
       bucket_key,
       window_slot,
@@ -94,9 +103,13 @@ List<Map<String, Object?>> _readCodex(Database database) {
     ORDER BY bucket_key, window_slot, observed_at_ms
   ''');
 
-  final series = <(String, String), List<_Sample?>>{};
+  final series = <(String, String, String?), List<_Sample?>>{};
   for (final row in rows) {
-    final key = (row['bucket_key'] as String, row['window_slot'] as String);
+    final key = (
+      row['bucket_key'] as String,
+      row['window_slot'] as String,
+      row['account_key'] as String?,
+    );
     series
         .putIfAbsent(key, () => [])
         .add(
@@ -116,6 +129,7 @@ List<Map<String, Object?>> _readCodex(Database database) {
         'observedAt': _iso(current.observedAtMs),
         'bucketKey': entry.key.$1,
         'windowSlot': entry.key.$2,
+        if (entry.key.$3 != null) 'accountKey': entry.key.$3,
         'previousUsedPercent': previous.usedPercent,
         'usedPercent': current.usedPercent,
         'resetShiftMinutes': shift,

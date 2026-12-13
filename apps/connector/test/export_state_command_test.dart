@@ -62,6 +62,7 @@ void main() {
       'codex:primary',
     );
 
+    expect(window['windowDurationMins'], 300);
     expect(window['boundary'], 'sliding');
   });
 

@@ -3,6 +3,9 @@ import 'dart:io';
 import 'package:quota_core/quota_core.dart';
 import 'package:sqlite3/sqlite3.dart';
 
+import 'installation_secret.dart';
+import 'sqlite_table_support.dart';
+
 final class SqliteAccountQuotaWindowStore {
   SqliteAccountQuotaWindowStore._(this._database);
 
@@ -59,15 +62,25 @@ final class SqliteAccountQuotaWindowStore {
         )
       )
     ''');
+    ensureAccountKey(database, 'account_quota_capture_attempts');
+    ensureAccountKey(database, 'account_quota_window_snapshots');
     return SqliteAccountQuotaWindowStore._(database);
   }
 
-  void saveSnapshot(CodexRateLimitsSnapshot snapshot) {
+  String identify(String user, String? workspace) => accountKey(
+    loadOrCreateInstallationSecret(_database),
+    'codex',
+    user,
+    workspace,
+  );
+
+  void saveSnapshot(CodexRateLimitsSnapshot snapshot, {String? account}) {
     _save(
       observedAt: snapshot.observedAt,
       sourceVersion: snapshot.sourceVersion,
       status: snapshot.captureStatus,
       errorCategory: snapshot.errorCategory,
+      account: account,
       snapshots: snapshot.windows,
     );
   }
@@ -87,6 +100,7 @@ final class SqliteAccountQuotaWindowStore {
   }
 
   void _save({
+    String? account,
     required DateTime observedAt,
     required String? sourceVersion,
     required CodexRateLimitsCaptureStatus status,
@@ -110,8 +124,8 @@ final class SqliteAccountQuotaWindowStore {
             observed_at_ms,
             source_version,
             status,
-            error_category
-          ) VALUES (?, ?, ?, ?, ?)
+            error_category, account_key
+          ) VALUES (?, ?, ?, ?, ?, ?)
         ''',
         [
           'codex',
@@ -119,6 +133,7 @@ final class SqliteAccountQuotaWindowStore {
           sourceVersion,
           status.name,
           errorCategory,
+          account,
         ],
       );
       for (final snapshot in snapshots) {
@@ -134,8 +149,8 @@ final class SqliteAccountQuotaWindowStore {
               window_slot,
               used_percent,
               window_duration_mins,
-              resets_at_ms
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              resets_at_ms, account_key
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
           ''',
           [
             snapshot.provider,
@@ -148,6 +163,7 @@ final class SqliteAccountQuotaWindowStore {
             snapshot.usedPercent,
             snapshot.windowDurationMins,
             snapshot.resetsAt?.millisecondsSinceEpoch,
+            account,
           ],
         );
       }

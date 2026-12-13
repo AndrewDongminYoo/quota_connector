@@ -6,7 +6,10 @@ const { performance } = require("node:perf_hooks");
 const { afterEach, test } = require("node:test");
 const { spawn } = require("node:child_process");
 
-const adapterPath = path.resolve(__dirname, "../bin/claude_statusline_passthrough.cjs");
+const adapterPath = path.resolve(
+  __dirname,
+  "../bin/claude_statusline_passthrough.cjs",
+);
 const temporaryDirectories = [];
 
 afterEach(() => {
@@ -17,6 +20,16 @@ afterEach(() => {
 
 test("passes the original input through while sending only quota fields", async () => {
   const temporaryDirectory = makeTemporaryDirectory();
+  fs.writeFileSync(
+    path.join(temporaryDirectory, ".claude.json"),
+    JSON.stringify({
+      oauthAccount: {
+        accountUuid: "fake-id",
+        organizationUuid: "fake-org",
+        emailAddress: "private",
+      },
+    }),
+  );
   const capturePath = path.join(temporaryDirectory, "capture.json");
   const connectorPath = createCapturingConnector(temporaryDirectory);
   const databasePath = path.join(temporaryDirectory, "quota.sqlite");
@@ -46,7 +59,10 @@ test("passes the original input through while sending only quota fields", async 
       "--observed-at",
       "2026-08-27T01:23:45Z",
     ],
-    environment: { QUOTA_CONNECTOR_TEST_CAPTURE: capturePath },
+    environment: {
+      CLAUDE_CONFIG_DIR: temporaryDirectory,
+      QUOTA_CONNECTOR_TEST_CAPTURE: capturePath,
+    },
     input,
   });
 
@@ -62,6 +78,8 @@ test("passes the original input through while sending only quota fields", async 
     "2026-08-27T01:23:45Z",
   ]);
   assert.deepEqual(JSON.parse(capture.standardInput), {
+    account_uuid: "fake-id",
+    organization_uuid: "fake-org",
     session_id: "raw-session-id",
     rate_limits: {
       five_hour: {
@@ -147,7 +165,9 @@ test("keeps the status-line input available after the connector times out", asyn
 });
 
 function makeTemporaryDirectory() {
-  const directory = fs.mkdtempSync(path.join(os.tmpdir(), "quota-statusline-adapter-test-"));
+  const directory = fs.mkdtempSync(
+    path.join(os.tmpdir(), "quota-statusline-adapter-test-"),
+  );
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -167,7 +187,7 @@ process.stdin.on("end", () => {
     JSON.stringify({ arguments: process.argv.slice(2), standardInput: input }),
   );
 });
-`
+`,
   );
   fs.chmodSync(connectorPath, 0o700);
   return connectorPath;
@@ -181,7 +201,7 @@ function createHangingConnector(directory) {
 const fs = require("node:fs");
 fs.writeFileSync(process.env.QUOTA_CONNECTOR_TEST_MARKER, "started");
 setTimeout(() => {}, 1000);
-`
+`,
   );
   fs.chmodSync(connectorPath, 0o700);
   return connectorPath;
