@@ -1,3 +1,7 @@
 QUOTA_BUNDLE_ID = com.example.quotaconnector
 QUOTA_ICLOUD_CONTAINER = iCloud.$(QUOTA_BUNDLE_ID)
 #include? "Signing.local.xcconfig"
+
+// Build settings expand in plist values only. Preprocess the container key.
+INFOPLIST_PREPROCESS = YES
+INFOPLIST_PREPROCESSOR_DEFINITIONS = QUOTA_CONTAINER_KEY=$(QUOTA_ICLOUD_CONTAINER)

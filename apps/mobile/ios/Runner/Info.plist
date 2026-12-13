@@ -30,7 +30,7 @@
 	<string>$(QUOTA_ICLOUD_CONTAINER)</string>
 	<key>NSUbiquitousContainers</key>
 	<dict>
-		<key>$(QUOTA_ICLOUD_CONTAINER)</key>
+		<key>QUOTA_CONTAINER_KEY</key>
 		<dict>
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>
