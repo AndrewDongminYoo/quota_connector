@@ -1,7 +1,49 @@
 # Agent Connector UI
 
-Agent Connector UI is a privacy-minimal personal usage connector for Claude and Codex.
-The first implementation milestone ingests Claude Code status-line quota snapshots into local SQLite storage.
+Agent Connector UI tracks Claude, Codex and Antigravity Gemini quotas locally.
+
+## Quick start
+
+Use Dart 3.13.7 or a compatible newer 3.x SDK on Linux or macOS.
+Node.js 24 runs the optional Claude adapter.
+Live collection requires the corresponding signed-in provider CLI.
+QuotaBar requires macOS 14 and Swift 6, and the optional iOS client requires Flutter and Xcode on macOS.
+
+Run this offline smoke test from the repository root after dependency resolution.
+The temporary database uses synthetic input and never needs a provider login.
+
+```sh
+dart pub get
+sample_dir="$(mktemp -d)"
+dart run apps/connector/bin/quota_connector.dart ingest-claude-statusline --database "$sample_dir/quota.sqlite3" < apps/connector/test/fixtures/claude_statusline_quota.json
+dart run apps/connector/bin/quota_connector.dart inspect-latest --json --database "$sample_dir/quota.sqlite3"
+```
+
+Expect an accepted Claude observation with 72.5% used over five hours and 43% used over seven days.
+Weekly balance means 100 minus the weekly percentage used, so this example has 57% remaining.
+A missing reading is unknown, even if a shorter window has data.
+
+For a fresh local install, keep the entire generated bundle and put its bin directory on your PATH.
+
+```sh
+install_dir="$HOME/.local/share/quota_connector"
+mkdir -p "$install_dir" "$HOME/.local/state/quota_connector"
+dart build cli --target apps/connector/bin/quota_connector.dart --output "$install_dir/cli"
+cp apps/connector/bin/claude_statusline_passthrough.cjs "$install_dir/"
+export PATH="$install_dir/cli/bundle/bin:$PATH"
+```
+
+Back up your current renderer configuration before [activating Claude](#user-local-installation).
+After switching logins, start a new Claude session.
+For Codex, run `quota_connector capture-codex-rate-limits --database "$HOME/.local/state/quota_connector/quota.sqlite3"` after signing in.
+Inspect the result with `quota_connector inspect-latest --json`.
+Use `quota_connector --help` to list commands and `quota_connector <command> --help` for options and examples.
+A synced export can leave the machine through the chosen file service and contains pseudonymous account keys, quota readings and timestamps.
+Keep the database private because it contains the installation secret as well as observations.
+
+To uninstall, restore the previous renderer, unload only the jobs you installed, quit QuotaBar and remove the PATH entry and installed bundle.
+Keep the state directory for continuity or explicitly delete it along with any synced copies and registrations when retiring the installation.
+Removing the database loses account correlation and alert history.
 
 ## Current scope
 
@@ -13,7 +55,7 @@ That interval matches the Codex capture cadence, which gives both providers the 
 
 The Claude status-line passthrough reads the current account and organization UUIDs from the local Claude configuration and forwards them with the normalized quota input over the local pipe.
 It forwards the original JSON to the existing renderer byte-for-byte.
-A session left open across a login change may still report the previous account's usage.
+The connector skips observations when an existing session conflicts with the current login.
 Codex pairs the user ID (or email if unavailable) with the account ID from the quota snapshot or the workspace routing ID from `account/read`.
 The collector requests experimental workspace routing metadata and leaves the observation unassigned if the IDs disagree or the identity is incomplete.
 Only the installation-keyed HMAC of the provider and identity is stored as `account_key`.
@@ -38,10 +80,10 @@ Nothing about this installation reaches either status host.
 ## Verify locally
 
 ```sh
-cd packages/quota_core && dart analyze && dart test
-cd apps/connector && dart analyze && dart test
+(cd packages/quota_core && dart analyze && dart test)
+(cd apps/connector && dart analyze && dart test -j 1)
 node --test apps/connector/test/claude_statusline_passthrough_test.cjs
-dart build cli --target apps/connector/bin/quota_connector.dart --output <temporary directory>
+dart build cli --target apps/connector/bin/quota_connector.dart --output "$(mktemp -d)/cli"
 ```
 
 The iOS client is verified on its own, because it is not a member of the root pub workspace:
@@ -78,6 +120,22 @@ Activation changes only `statusLine.command` in `$HOME/.claude/settings.json`:
   }
 }
 ```
+
+## Capture Gemini usage
+
+Use an authenticated [Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) with JSON usage support (tested against 1.5.30).
+
+```sh
+quota_connector capture-antigravity --database "$HOME/.local/state/quota_connector/quota.sqlite3"
+```
+
+This runs `agy usage --json` with closed input and a 20-second timeout.
+The CLI may contact Google using its own authentication.
+The connector stores observation time, source, normalized Gemini usage and reset times or a failure category.
+It discards conversation IDs, raw output and all other model groups.
+Each reading is unassigned because the response supplies no reliable account identity.
+Export state after capture to refresh the clients.
+Use a separate database per login to avoid mixing unassigned histories.
 
 ## Inspect the latest observations
 
@@ -128,6 +186,12 @@ Rollback restores the original renderer command without deleting the installed b
   }
 }
 ```
+
+## Preview notifications
+
+Add `--dry-run` to `notify-quota-reissues --json` or `monitor-provider-status --json --database <absolute-path>` to preview pending and suppressed transitions without claiming them or loading credentials.
+Antigravity tracks Gemini exhaustion and recovery separately for each window.
+A missing bucket or reset timestamp change alone never triggers an alert.
 
 ## Notify on a quota re-issue
 
@@ -216,7 +280,7 @@ QuotaBar also reads `otherAccounts` and distinguishes entries by their optional 
 Use the four-character account menu to assign a local personal or work label.
 The menu bar hides unassigned history once identified observations exist for that provider.
 The panel retains the last observation time for each account in the 24-hour export window.
-The menu percentage and panel bar show the remaining percentage for the Claude seven-day window or a Codex window with `windowDurationMins` equal to 10080 in the main bucket.
+The menu percentage and panel bar show the remaining percentage for the Claude seven-day window, the main Codex 10080-minute window or the Antigravity Gemini weekly window.
 A missing weekly window or a legacy Codex export without durations displays a dash.
 The panel highlights a weekly balance of 10% or less and flags exports older than ten minutes.
 The panel shows reset times only for fixed boundaries.
@@ -257,6 +321,16 @@ Use a fourth LaunchAgent with the same cadence:
 <key>StartInterval</key>
 <integer>300</integer>
 ```
+
+## Optional Apple configuration
+
+The [iOS setup](apps/mobile/README.md#apple-configuration) describes local signing and iCloud overrides.
+Set `QUOTA_ICLOUD_CONTAINER` in the connector process to the same container and `QUOTA_APNS_SERVICE` to the name of the existing Keychain service.
+Defaults are `iCloud.com.example.quotaconnector` and `com.example.quotaconnector.apns`.
+Existing installations must set both values in the scheduler before upgrading to continue using their current registrations and credentials.
+The Keychain accounts are `team-id`, `key-id`, `signing-key` and `topic`.
+Set `topic` to the resolved app bundle identifier.
+Keep credentials out of the checkout and never include the signing key in command arguments.
 
 ## Monitor provider status alerts
 
@@ -338,6 +412,9 @@ Verified on 2026-08-27 with Dart 3.13.1:
 - The CLI fixture returned `accepted: true`, persisted the expected quota values, and the database byte scan found no raw test session ID.
 
 ## License boundary
+
+Original code is available under the [MIT License](LICENSE).
+See [third-party notices](THIRD_PARTY_NOTICES.md) for bundled assets and generated schemas.
 
 This repository is an independent implementation.
 It does not copy Agent Cat Connectors source code, schemas, fixtures, scripts, or product-specific APIs.
