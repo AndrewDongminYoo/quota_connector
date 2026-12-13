@@ -39,6 +39,44 @@ final class SqliteClientStateReader {
     try {
       database.execute('PRAGMA busy_timeout = 100');
       final since = now.subtract(_lookback).millisecondsSinceEpoch;
+      final entries = <Map<String, Object?>>[
+        if (tableExists(database, 'quota_snapshots'))
+          for (final account in _accounts(database, 'quota_snapshots', since))
+            ..._claudeProvider(database, since, account),
+        if (tableExists(database, 'account_quota_window_snapshots'))
+          for (final account in _accounts(
+            database,
+            'account_quota_window_snapshots',
+            since,
+          ))
+            ..._codexProvider(database, since, account),
+      ];
+      final latest = <String, Map<String, Object?>>{};
+      final others = <Map<String, Object?>>[];
+      for (final entry in entries) {
+        final provider = entry['provider'] as String;
+        if (latest.containsKey(provider)) {
+          others.add(entry);
+        } else {
+          latest[provider] = entry;
+        }
+      }
+      // The latest attempt describes collector health even when login failed.
+      if (tableExists(database, 'account_quota_capture_attempts')) {
+        final capture = _latestCapture(database);
+        if (capture != null) {
+          final codex = latest.putIfAbsent(
+            'codex',
+            () => {
+              'provider': 'codex',
+              'observedAt': _iso(capture.observedAtMs),
+              'service': _service(database, 'codex'),
+              'windows': const [],
+            },
+          );
+          codex['capture'] = {'status': capture.status, 'error': capture.error};
+        }
+      }
       return {
         'schemaVersion': schemaVersion,
         // Millisecond precision throughout: Dart emits microseconds here
@@ -46,11 +84,8 @@ final class SqliteClientStateReader {
         // and a strict ISO-8601 parser on the client rejects the six-digit
         // fraction.
         'generatedAt': _iso(now.toUtc().millisecondsSinceEpoch),
-        'providers': [
-          if (tableExists(database, 'quota_snapshots'))
-            ..._claudeProvider(database, since),
-          ..._codexProvider(database, since),
-        ],
+        'providers': latest.values.toList(),
+        if (others.isNotEmpty) 'otherAccounts': others,
       };
     } finally {
       database.close();
@@ -60,7 +95,21 @@ final class SqliteClientStateReader {
 
 // --------------------------------------------------------------- providers
 
-Iterable<Map<String, Object?>> _claudeProvider(Database database, int since) {
+Iterable<String?> _accounts(Database database, String table, int since) {
+  if (!hasAccountKey(database, table)) return [null];
+  return database
+      .select(
+        'SELECT account_key FROM $table WHERE observed_at_ms >= ? GROUP BY account_key ORDER BY MAX(observed_at_ms) DESC',
+        [since],
+      )
+      .map((row) => row['account_key'] as String?);
+}
+
+Iterable<Map<String, Object?>> _claudeProvider(
+  Database database,
+  int since,
+  String? account,
+) {
   final rows = database.select(
     '''
     SELECT
@@ -71,9 +120,10 @@ Iterable<Map<String, Object?>> _claudeProvider(Database database, int since) {
       seven_day_resets_at_ms
     FROM quota_snapshots
     WHERE provider = 'claude' AND observed_at_ms >= ?
+      AND ${accountColumn(database, 'quota_snapshots')} IS ?
     ORDER BY observed_at_ms, id
   ''',
-    [since],
+    [since, account],
   );
   if (rows.isEmpty) {
     return const [];
@@ -102,7 +152,7 @@ Iterable<Map<String, Object?>> _claudeProvider(Database database, int since) {
 
   return [
     {
-      'provider': 'claude',
+      'provider': 'claude', if (account != null) 'accountKey': account,
       'observedAt': _iso(observedAtMs),
       // The status line writes observations directly, so Claude records no
       // capture attempts and a stale observation time is its only signal.
@@ -113,41 +163,40 @@ Iterable<Map<String, Object?>> _claudeProvider(Database database, int since) {
   ];
 }
 
-Iterable<Map<String, Object?>> _codexProvider(Database database, int since) {
-  final hasWindows = tableExists(database, 'account_quota_window_snapshots');
-  final capture = tableExists(database, 'account_quota_capture_attempts')
-      ? _latestCapture(database)
-      : null;
-  if (!hasWindows && capture == null) {
-    return const [];
-  }
-
+Iterable<Map<String, Object?>> _codexProvider(
+  Database database,
+  int since,
+  String? account,
+) {
+  final durations = <String, int?>{};
   final series = <String, List<_Sample>>{};
   var observedAtMs = 0;
-  if (hasWindows) {
-    final rows = database.select(
-      '''
-      SELECT observed_at_ms, bucket_key, window_slot, used_percent, resets_at_ms
+  final rows = database.select(
+    '''
+      SELECT observed_at_ms, bucket_key, window_slot, used_percent, resets_at_ms, window_duration_mins
       FROM account_quota_window_snapshots
       WHERE provider = 'codex' AND observed_at_ms >= ?
+        AND ${accountColumn(database, 'account_quota_window_snapshots')} IS ?
       ORDER BY bucket_key, window_slot, observed_at_ms
     ''',
-      [since],
-    );
-    for (final row in rows) {
-      final key = '${row['bucket_key']}:${row['window_slot']}';
-      final sample = _sample(row, 'used_percent', 'resets_at_ms');
-      if (sample == null) {
-        continue;
-      }
-      series.putIfAbsent(key, () => []).add(sample);
-      observedAtMs = observedAtMs > sample.observedAtMs
-          ? observedAtMs
-          : sample.observedAtMs;
+    [since, account],
+  );
+  for (final row in rows) {
+    final key = '${row['bucket_key']}:${row['window_slot']}';
+    final sample = _sample(row, 'used_percent', 'resets_at_ms');
+    if (sample == null) {
+      continue;
     }
+    final duration = row['window_duration_mins'] as int?;
+    if (durations[key] != duration) series.remove(key);
+    durations[key] = duration;
+    series.putIfAbsent(key, () => []).add(sample);
+    observedAtMs = observedAtMs > sample.observedAtMs
+        ? observedAtMs
+        : sample.observedAtMs;
   }
 
-  if (series.isEmpty && capture == null) {
+  if (series.isEmpty) {
     return const [];
   }
 
@@ -155,14 +204,14 @@ Iterable<Map<String, Object?>> _codexProvider(Database database, int since) {
   return [
     {
       'provider': 'codex',
-      'observedAt': _iso(
-        observedAtMs != 0 ? observedAtMs : capture!.observedAtMs,
-      ),
-      'capture': capture == null
-          ? null
-          : {'status': capture.status, 'error': capture.error},
+      if (account != null) 'accountKey': account,
+      'observedAt': _iso(observedAtMs),
+      'capture': null,
       'service': _service(database, 'codex'),
-      'windows': [for (final key in keys) _window(key, series[key]!)],
+      'windows': [
+        for (final key in keys)
+          {..._window(key, series[key]!), 'windowDurationMins': durations[key]},
+      ],
     },
   ];
 }

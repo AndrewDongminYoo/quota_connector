@@ -83,7 +83,9 @@ final class CodexAppServerRateLimitsClient {
   final DateTime Function() _clock;
   final CodexAppServerTimeouts timeouts;
 
-  Future<CodexRateLimitsSnapshot> read() async {
+  Future<CodexRateLimitsSnapshot> read({
+    void Function(String, String?)? onAccount,
+  }) async {
     final String resolvedExecutable;
     try {
       resolvedExecutable = _executableResolver(executable);
@@ -118,6 +120,7 @@ final class CodexAppServerRateLimitsClient {
         'method': 'initialize',
         'id': 0,
         'params': {
+          if (onAccount != null) 'capabilities': {'experimentalApi': true},
           'clientInfo': {
             'name': 'quota_connector',
             'title': 'Quota Connector',
@@ -156,6 +159,46 @@ final class CodexAppServerRateLimitsClient {
         );
       } on FormatException {
         throw const CodexCaptureFailure('codex_contract_invalid');
+      }
+      if (onAccount != null) {
+        try {
+          _write(process, {
+            'method': 'account/read',
+            'id': 2,
+            'params': {'refreshToken': false},
+          }, failureCategory: 'app_server_account_read_failed');
+          final identity = _resultMap(
+            await _waitForResponse(
+              messages,
+              expectedId: 2,
+              timeout: const Duration(seconds: 2),
+              phaseFailureCategory: 'app_server_account_read_failed',
+            ),
+          );
+          final account = identity['account'];
+          if (account is Map && account['type'] == 'chatgpt') {
+            final user = identity['userId'] ?? account['email'];
+            final routing = identity['workspaceRouting'];
+            final routedId = routing is Map
+                ? routing['chatgptAccountId']
+                : null;
+            final reportedId = resultMap['accountId'];
+            final workspace = reportedId ?? routedId;
+            final mismatch =
+                reportedId != null &&
+                routedId != null &&
+                reportedId != routedId;
+            if (!mismatch &&
+                user is String &&
+                user.isNotEmpty &&
+                workspace is String &&
+                workspace.isNotEmpty) {
+              onAccount(user, workspace);
+            }
+          }
+        } on CodexCaptureFailure {
+          // Older servers can omit account metadata without invalidating usage.
+        }
       }
     } on CodexCaptureFailure catch (failure) {
       operationFailure = failure.withSourceVersion(sourceVersion);

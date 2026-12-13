@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 
+const fs = require("node:fs");
+const path = require("node:path");
 const { spawnSync } = require("node:child_process");
 
 let rawInput = "";
@@ -18,7 +20,8 @@ process.stdin.on("end", () => {
 function ingestQuotaSnapshot(event, arguments) {
   const options = parseArguments(arguments);
   if (!event || typeof event !== "object" || Array.isArray(event)) return;
-  if (typeof event.session_id !== "string" || event.session_id.length === 0) return;
+  if (typeof event.session_id !== "string" || event.session_id.length === 0)
+    return;
 
   spawnSync(
     options.connectorPath,
@@ -33,7 +36,7 @@ function ingestQuotaSnapshot(event, arguments) {
       input: JSON.stringify(minimalSnapshot(event)),
       stdio: ["pipe", "ignore", "ignore"],
       timeout: options.timeoutMs,
-    }
+    },
   );
 }
 
@@ -70,6 +73,20 @@ function parseArguments(arguments) {
 
 function minimalSnapshot(event) {
   const snapshot = { session_id: event.session_id };
+  try {
+    const config = process.env.CLAUDE_CONFIG_DIR || process.env.HOME;
+    const file = path.join(config, ".claude.json");
+    const account = JSON.parse(fs.readFileSync(file, "utf8")).oauthAccount;
+    if (
+      typeof account?.accountUuid === "string" &&
+      typeof account.organizationUuid === "string"
+    ) {
+      snapshot.account_uuid = account.accountUuid;
+      snapshot.organization_uuid = account.organizationUuid;
+    }
+  } catch {
+    // Missing login metadata leaves the observation unassigned.
+  }
   const rateLimits = {};
   const fiveHour = minimalWindow(event.rate_limits?.five_hour);
   const sevenDay = minimalWindow(event.rate_limits?.seven_day);

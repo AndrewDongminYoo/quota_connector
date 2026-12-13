@@ -12,11 +12,10 @@ final class CaptureCodexRateLimitsCommand {
   CaptureCodexRateLimitsCommand({
     CodexRateLimitsRead? readRateLimits,
     DateTime Function()? clock,
-  }) : _readRateLimits =
-           readRateLimits ?? CodexAppServerRateLimitsClient().read,
+  }) : _readRateLimits = readRateLimits,
        _clock = clock ?? _utcNow;
 
-  final CodexRateLimitsRead _readRateLimits;
+  final CodexRateLimitsRead? _readRateLimits;
   final DateTime Function() _clock;
 
   Future<CaptureCodexCommandResult> run(List<String> arguments) async {
@@ -25,8 +24,15 @@ final class CaptureCodexRateLimitsCommand {
       final store = SqliteAccountQuotaWindowStore.open(options.databasePath);
       try {
         try {
-          final snapshot = await _readRateLimits();
-          store.saveSnapshot(snapshot);
+          String? account;
+          final snapshot =
+              await (_readRateLimits?.call() ??
+                  CodexAppServerRateLimitsClient().read(
+                    onAccount: (user, workspace) {
+                      account = store.identify(user, workspace);
+                    },
+                  ));
+          store.saveSnapshot(snapshot, account: account);
           return CaptureCodexCommandResult.success(snapshot);
         } on CodexCaptureFailure catch (failure) {
           store.saveFailure(

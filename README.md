@@ -8,10 +8,16 @@ The first implementation milestone ingests Claude Code status-line quota snapsho
 The connector accepts fixture-compatible Claude status-line JSON, normalizes 5-hour and 7-day quota fields, replaces the raw session identifier with an installation-keyed HMAC, and stores the result locally.
 A quota window carries `resets_at` as epoch seconds or as an ISO-8601 string.
 
-The status line renders far more often than quota state changes, so the connector keeps one Claude observation per five minutes and answers `"skipped": true` for the rest.
+The status line renders far more often than quota state changes, so the connector keeps one Claude observation per account per five minutes and answers `"skipped": true` for the rest.
 That interval matches the Codex capture cadence, which gives both providers the same row density.
 
-The Claude status-line passthrough sends only the normalized quota input to the connector and forwards the original JSON to the existing renderer byte-for-byte.
+The Claude status-line passthrough reads the current account and organization UUIDs from the local Claude configuration and forwards them with the normalized quota input over the local pipe.
+It forwards the original JSON to the existing renderer byte-for-byte.
+A session left open across a login change may still report the previous account's usage.
+Codex pairs the user ID (or email if unavailable) with the account ID from the quota snapshot or the workspace routing ID from `account/read`.
+The collector requests experimental workspace routing metadata and leaves the observation unassigned if the IDs disagree or the identity is incomplete.
+Only the installation-keyed HMAC of the provider and identity is stored as `account_key`.
+Existing observations and captures without identity metadata remain unassigned.
 Connector failures and a 250ms connector timeout do not change the renderer input or the passthrough exit code.
 
 The repository does not install the adapter, the notifier schedule, the export schedule, or edit Claude settings automatically.
