@@ -1,0 +1,42 @@
+name: macOS
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/macos.yml
+      - apps/macos/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/macos.yml
+      - apps/macos/**
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: Verify QuotaBar
+    runs-on: macos-15
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/macos
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build QuotaBar and check bundled resources
+        run: |
+          ./build-app.sh
+          logos=.build/QuotaBar.app/Contents/Resources/QuotaBar_QuotaBar.bundle/Contents/Resources/Logos
+          for file in claude.svg codex.svg LICENSE; do
+            cmp "Sources/QuotaBar/Logos/$file" "$logos/$file"
+          done
+
+      - name: Run Swift tests
+        run: swift test
