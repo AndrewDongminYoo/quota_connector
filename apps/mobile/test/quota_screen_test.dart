@@ -13,6 +13,65 @@ void main() {
     expect(find.text('fiveHour'), findsOneWidget);
     expect(find.text('48%'), findsOneWidget);
     expect(find.textContaining('Resets in'), findsOneWidget);
+    expect(find.text('Antigravity'), findsNothing);
+  });
+
+  testWidgets('shows Gemini remaining balances beside existing providers', (
+    tester,
+  ) async {
+    final document = _document();
+    (document['providers']! as List).insert(
+      0,
+      _antigravity([
+        _antigravityWindow('claude:sevenDay', 67),
+        _antigravityWindow('gemini:fiveHour', 100),
+        _antigravityWindow('gemini:sevenDay', 25, fixed: true),
+      ]),
+    );
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.text('Antigravity'), findsOneWidget);
+    expect(find.text('Gemini weekly'), findsOneWidget);
+    expect(find.text('75% remaining'), findsOneWidget);
+    expect(find.text('Gemini five-hour'), findsOneWidget);
+    expect(find.text('0% remaining'), findsOneWidget);
+    expect(find.text('claude:sevenDay'), findsNothing);
+    expect(find.text('33% remaining'), findsNothing);
+    expect(find.textContaining('Resets in'), findsNWidgets(2));
+    expect(find.text('claude'), findsOneWidget);
+    expect(find.text('codex'), findsOneWidget);
+  });
+
+  testWidgets('shows a Gemini window with no reset as unknown', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 640);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.reset);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final document = _document()
+      ..['providers'] = [
+        _antigravity([
+          _antigravityWindow('claude:sevenDay', 20),
+          _antigravityWindow('gemini:fiveHour', 50),
+        ]),
+      ];
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.text('Gemini weekly'), findsNothing);
+    expect(find.text('50% remaining'), findsOneWidget);
+    expect(find.textContaining('Resets in'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('reports when the Antigravity entry has no Gemini windows', (
+    tester,
+  ) async {
+    final document = _document()..['providers'] = [_antigravity([])];
+    await _pump(tester, _source(_encode(document)));
+
+    expect(find.text('Antigravity'), findsOneWidget);
+    expect(find.text('Gemini quota unavailable.'), findsOneWidget);
+    expect(find.textContaining('% remaining'), findsNothing);
   });
 
   testWidgets('gives a sliding window no countdown', (tester) async {
@@ -346,6 +405,31 @@ Map<String, Object?> _claude(Map<String, Object?> document) =>
 
 Map<String, Object?> _codex(Map<String, Object?> document) =>
     (document['providers']! as List)[1] as Map<String, Object?>;
+
+Map<String, Object?> _antigravity(List<Map<String, Object?>> windows) => {
+  'provider': 'antigravity',
+  'source': 'agy',
+  'observedAt': '2026-09-03T05:20:00.000Z',
+  'capture': null,
+  'service': null,
+  'windows': windows,
+};
+
+Map<String, Object?> _antigravityWindow(
+  String key,
+  double usedPercent, {
+  bool fixed = false,
+}) => {
+  'key': key,
+  'usedPercent': usedPercent,
+  'resetsAt': fixed ? '2026-09-04T06:00:00.000Z' : null,
+  'boundary': fixed ? 'fixed' : 'unknown',
+  'projection': {
+    'usedPercentAtReset': null,
+    'exhaustedAt': null,
+    'sampleCount': 1,
+  },
+};
 
 /// A service entry observed two minutes before the default clock.
 Map<String, Object?> _service({

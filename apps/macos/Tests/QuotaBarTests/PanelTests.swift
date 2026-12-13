@@ -66,6 +66,25 @@ import Testing
   #expect(image.size.width > single.size.width + 30)
 }
 
+@MainActor @Test func antigravityFitsInTheMenuBarAndPanel() throws {
+  let store = Store()
+  let json = sampleWithAntigravity(windows: [geminiFiveHour, geminiWeekly].joined(separator: ","))
+  let state = try QuotaState.read(Data(json.utf8))
+  store.now = state.generatedAt
+  store.state = state
+  store.message = nil
+  let menu = try #require(menuBarImage(store.menuProviders, warning: false))
+  let existing = try #require(menuBarImage(Array(store.menuProviders.dropFirst()), warning: false))
+  #expect(menu.isTemplate)
+  #expect(menu.size.height == 16)
+  #expect(menu.size.width > existing.size.width + 70)
+
+  let renderer = ImageRenderer(content: Panel(store: store))
+  let panel = try #require(renderer.cgImage)
+  #expect(panel.width == 380)
+  #expect(panel.height <= 480)
+}
+
 @MainActor @Test func accountsAreDistinctAndUnassignedHistoryIsNotDoubleCounted() throws {
   let store = Store()
   let key = String(repeating: "a", count: 64)

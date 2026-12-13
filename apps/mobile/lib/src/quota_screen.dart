@@ -163,7 +163,10 @@ class _ProviderCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(provider.provider, style: theme.textTheme.titleMedium),
+            Text(
+              provider.isAntigravity ? 'Antigravity' : provider.provider,
+              style: theme.textTheme.titleMedium,
+            ),
             if (capture != null && !capture.isHealthy) ...[
               const SizedBox(height: 6),
               Text(
@@ -184,9 +187,20 @@ class _ProviderCard extends StatelessWidget {
                 ),
               ),
             ],
+            if (provider.isAntigravity && provider.windows.isEmpty) ...[
+              const SizedBox(height: 6),
+              Text(
+                'Gemini quota unavailable.',
+                style: theme.textTheme.bodySmall,
+              ),
+            ],
             for (final window in provider.windows) ...[
               const SizedBox(height: 16),
-              _WindowTile(window: window, now: now),
+              _WindowTile(
+                window: window,
+                now: now,
+                showRemaining: provider.isAntigravity,
+              ),
             ],
           ],
         ),
@@ -240,24 +254,39 @@ bool _serviceLineIsSevere(QuotaProvider provider, DateTime now) {
 String _spaced(String status) => status.replaceAll('_', ' ');
 
 class _WindowTile extends StatelessWidget {
-  const _WindowTile({required this.window, required this.now});
+  const _WindowTile({
+    required this.window,
+    required this.now,
+    required this.showRemaining,
+  });
 
   final QuotaWindow window;
   final DateTime now;
+  final bool showRemaining;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final percent = _displayPercent(window.usedPercent);
+    final amount = '${_trimmed(percent)}%${showRemaining ? ' remaining' : ''}';
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Expanded(child: Text(window.key, style: theme.textTheme.bodyLarge)),
-            Text(
-              '${_trimmed(window.usedPercent)}%',
-              style: theme.textTheme.titleMedium,
+            Expanded(
+              child: Text(
+                showRemaining ? window.geminiLabel : window.key,
+                style: theme.textTheme.bodyLarge,
+              ),
+            ),
+            Flexible(
+              child: Text(
+                amount,
+                style: theme.textTheme.titleMedium,
+                textAlign: TextAlign.end,
+              ),
             ),
           ],
         ),
@@ -265,7 +294,7 @@ class _WindowTile extends StatelessWidget {
         ClipRRect(
           borderRadius: BorderRadius.circular(4),
           child: LinearProgressIndicator(
-            value: (window.usedPercent / 100).clamp(0, 1),
+            value: (percent / 100).clamp(0, 1),
             minHeight: 6,
           ),
         ),
@@ -303,6 +332,10 @@ class _WindowTile extends StatelessWidget {
 
   bool _isPast(DateTime? moment) => moment != null && moment.isBefore(now);
 
+  double _displayPercent(double usedPercent) => showRemaining
+      ? (100 - usedPercent).clamp(0, 100).toDouble()
+      : usedPercent;
+
   String _projectionLine() {
     final projection = window.projection;
     final exhaustedAt = projection.exhaustedAt;
@@ -316,7 +349,12 @@ class _WindowTile extends StatelessWidget {
     }
     final atReset = projection.usedPercentAtReset;
     if (atReset != null) {
-      return 'About ${_trimmed(atReset)}% by then at the current pace';
+      final remaining = showRemaining ? ' remaining' : '';
+      return 'About ${_trimmed(_displayPercent(atReset))}%$remaining by then '
+          'at the current pace';
+    }
+    if (showRemaining && !window.hasDeadline) {
+      return 'No projection without a fixed reset time';
     }
     if (window.boundary != QuotaBoundary.fixed) {
       return 'No projection: a moving boundary gives no deadline to run out '

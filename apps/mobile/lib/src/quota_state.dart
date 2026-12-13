@@ -122,19 +122,28 @@ final class QuotaProvider {
 
   final List<QuotaWindow> windows;
 
+  bool get isAntigravity => provider == 'antigravity';
+
   static QuotaProvider _parse(Object? value) {
     final entry = _asMap(value, 'provider');
+    final provider = _requiredString(entry, 'provider');
     final capture = entry['capture'];
     final service = entry['service'];
+    final windows = _requiredList(entry, 'windows');
     return QuotaProvider(
-      provider: _requiredString(entry, 'provider'),
+      provider: provider,
       observedAt: _requiredTimestamp(entry, 'observedAt'),
       capture: capture == null ? null : QuotaCapture._parse(capture),
       service: service == null ? null : QuotaService._parse(service),
-      windows: _requiredList(
-        entry,
-        'windows',
-      ).map(QuotaWindow._parse).toList(growable: false),
+      windows: windows
+          .where(
+            (window) =>
+                provider != 'antigravity' ||
+                (window is Map &&
+                    _geminiWindowLabels.containsKey(window['key'])),
+          )
+          .map(QuotaWindow._parse)
+          .toList(growable: false),
     );
   }
 }
@@ -228,6 +237,8 @@ final class QuotaWindow {
   final QuotaBoundary boundary;
   final QuotaProjection projection;
 
+  String get geminiLabel => _geminiWindowLabels[key] ?? key;
+
   /// Whether the reset time may be shown as a countdown.
   bool get hasDeadline => boundary == QuotaBoundary.fixed && resetsAt != null;
 
@@ -242,6 +253,11 @@ final class QuotaWindow {
     );
   }
 }
+
+const _geminiWindowLabels = {
+  'gemini:fiveHour': 'Gemini five-hour',
+  'gemini:sevenDay': 'Gemini weekly',
+};
 
 /// Whether the current pace runs out before the window turns over.
 final class QuotaProjection {

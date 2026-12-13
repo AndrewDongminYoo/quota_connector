@@ -67,7 +67,9 @@ final class Store: ObservableObject {
   }
 
   var providers: [Provider] {
-    state?.providers.filter { ["claude", "codex"].contains($0.provider) } ?? []
+    state?.providers.filter {
+      $0.isAntigravity ? $0.accountKey == nil : ["claude", "codex"].contains($0.provider)
+    } ?? []
   }
 
   var stale: Bool { state?.isStale(at: now) == true }
@@ -92,7 +94,10 @@ struct QuotaBar: App {
       {
         Image(nsImage: image)
           .accessibilityLabel(
-            store.menuProviders.map { "\($0.name) \($0.accountLabel(store.labels)) 주간 잔여 \($0.percent)" }
+            store.menuProviders.map {
+              let account = $0.isAntigravity ? "" : " \($0.accountLabel(store.labels))"
+              return "\($0.name)\(account) 주간 잔여 \($0.percent)"
+            }
               .joined(separator: ", "))
       } else {
         Text("Quota")
@@ -113,7 +118,11 @@ struct QuotaBar: App {
     }
     ForEach(providers, id: \.id) { provider in
       HStack(spacing: 3) {
-        provider.logo
+        if provider.isAntigravity {
+          Text(provider.name)
+        } else {
+          provider.logo
+        }
         if provider.accountKey != nil {
           Text(provider.accountLabel(labels))
         }
@@ -204,10 +213,11 @@ struct ProviderRow: View {
 
   var body: some View {
     let remaining = provider.weeklyRemaining
+    let windows = provider.detailWindows
     let tint = (remaining ?? 100) <= 10 ? Color(red: 237 / 255, green: 114 / 255, blue: 103 / 255) : Color.white
     VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 6) {
-        provider.logo
+        if !provider.isAntigravity { provider.logo }
         Text(provider.name)
         if provider.accountKey != nil {
           Menu(provider.accountLabel(store.labels)) {
@@ -218,7 +228,7 @@ struct ProviderRow: View {
           .menuStyle(.borderlessButton)
           .fixedSize()
           .font(.caption)
-        } else {
+        } else if !provider.isAntigravity {
           Text("계정 미확인").font(.caption).foregroundStyle(.white.opacity(0.75))
         }
         Spacer()
@@ -234,8 +244,8 @@ struct ProviderRow: View {
             }
         }.frame(height: 5)
       }
-      if !provider.windows.isEmpty {
-        let details = provider.windows.map { $0.detail(at: store.now) }
+      if !windows.isEmpty {
+        let details = windows.map { $0.detail(at: store.now) }
         ViewThatFits(in: .horizontal) {
           Text(details.joined(separator: "  |  ")).fixedSize()
           Text(details.joined(separator: "\n")).fixedSize(horizontal: false, vertical: true)
@@ -244,7 +254,7 @@ struct ProviderRow: View {
       }
       HStack {
         if provider.captureFailed { Text("수집 실패").foregroundStyle(.orange) }
-        Text(provider.windows.isEmpty ? "마지막 시도" : "마지막 수집")
+        Text(windows.isEmpty ? "마지막 시도" : "마지막 수집")
         Text(provider.observedAt, format: .dateTime.month(.defaultDigits).day().hour().minute())
       }
       .font(.system(size: 10))
