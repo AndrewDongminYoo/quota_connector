@@ -91,6 +91,9 @@ jobs:
       - name: Check Claude passthrough syntax
         run: node --check apps/connector/bin/claude_statusline_passthrough.cjs
 
+      - name: Check Codex schema compatibility
+        run: node --test tool/codex_schema_contract_test.cjs
+
       - name: Test Claude passthrough
         run: node --test apps/connector/test/claude_statusline_passthrough_test.cjs
 

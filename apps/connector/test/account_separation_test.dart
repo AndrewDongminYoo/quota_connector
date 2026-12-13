@@ -5,6 +5,7 @@ import 'package:quota_connector/src/ingest_claude_statusline_command.dart';
 import 'package:quota_connector/src/sqlite_account_quota_window_store.dart';
 import 'package:quota_connector/src/sqlite_client_state_reader.dart';
 import 'package:quota_connector/src/sqlite_quota_reset_reader.dart';
+import 'package:quota_connector/src/sqlite_quota_snapshot_store.dart';
 import 'package:quota_core/quota_core.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
@@ -135,7 +136,7 @@ void main() {
             now.add(Duration(minutes: minute)).toIso8601String(),
           ],
           standardInput: jsonEncode({
-            'session_id': 'session',
+            'session_id': 'session-$org',
             'account_uuid': 'fake-account',
             'organization_uuid': org,
             'rate_limits': {
@@ -169,4 +170,133 @@ void main() {
       expect(const SqliteQuotaResetReader().read(path)['claude'], isEmpty);
     },
   );
+
+  test('keeps stale Claude sessions from updating the next login', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}/test.sqlite';
+    final now = DateTime.utc(2026, 12, 13);
+    Future<void> ingest(
+      int minute,
+      String session,
+      String? user,
+      int used,
+    ) async {
+      final result = await const IngestClaudeStatuslineCommand().run(
+        arguments: [
+          '--database',
+          path,
+          '--observed-at',
+          now.add(Duration(minutes: minute)).toIso8601String(),
+        ],
+        standardInput: jsonEncode({
+          'session_id': session,
+          if (user != null) 'account_uuid': user,
+          if (user != null) 'organization_uuid': 'synthetic-org',
+          'rate_limits': {
+            'seven_day': {'used_percentage': used},
+          },
+        }),
+      );
+      expect(result.exitCode, 0);
+    }
+
+    await ingest(0, 'raw-old-session', 'synthetic-first', 70);
+    // A new session can be throttled before its first snapshot is stored.
+    await ingest(1, 'raw-skipped-session', 'synthetic-first', 71);
+    await ingest(5, 'raw-old-session', 'synthetic-second', 99);
+    await ingest(6, 'raw-new-session', 'synthetic-second', 40);
+    await ingest(11, 'raw-skipped-session', 'synthetic-second', 98);
+    await ingest(12, 'raw-old-session', 'synthetic-first', 65);
+    await ingest(16, 'raw-anonymous-session', null, 20);
+    await ingest(21, 'raw-anonymous-session', 'synthetic-second', 97);
+
+    final db = sqlite3.open(path);
+    addTearDown(db.close);
+    final rows = db.select('''
+      SELECT account_key, session_key, seven_day_used_percentage AS used
+      FROM quota_snapshots ORDER BY observed_at_ms
+    ''');
+    expect(rows.map((row) => row['used']), [70, 40, 65, 20]);
+    final keyA = rows[0]['account_key'];
+    final keyB = rows[1]['account_key'];
+    expect(keyA, matches(RegExp(r'^[a-f0-9]{64}$')));
+    expect(keyB, matches(RegExp(r'^[a-f0-9]{64}$')));
+    expect(keyA, isNot(keyB));
+    expect(rows.map((row) => row['account_key']), [keyA, keyB, keyA, null]);
+    for (final row in rows) {
+      expect(row['session_key'], matches(RegExp(r'^[a-f0-9]{64}$')));
+    }
+    final bytes = latin1.decode(File(path).readAsBytesSync());
+    for (final raw in [
+      'raw-old-session',
+      'raw-skipped-session',
+      'raw-new-session',
+      'raw-anonymous-session',
+      'synthetic-first',
+      'synthetic-second',
+      'synthetic-org',
+    ]) {
+      expect(bytes, isNot(contains(raw)));
+    }
+  });
+
+  test('uses legacy Claude history before assigning a session', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}/test.sqlite';
+    final now = DateTime.utc(2026, 12, 13);
+    final store = SqliteQuotaSnapshotStore.open(path);
+    try {
+      for (final (session, users) in [
+        ('known-session', <String?>['first']),
+        ('ambiguous-session', <String?>['first', 'second']),
+        ('anonymous-session', <String?>[null]),
+      ]) {
+        final snapshot = ClaudeStatuslineSnapshot.parse(
+          {'session_id': session},
+          observedAt: now,
+          installationSecret: store.installationSecret,
+        );
+        for (final user in users) {
+          store.save(
+            snapshot,
+            account: user == null
+                ? null
+                : accountKey(store.installationSecret, 'claude', user, 'org'),
+          );
+        }
+      }
+    } finally {
+      store.close();
+    }
+
+    for (final (session, attemptedUser) in [
+      ('known-session', 'second'),
+      ('ambiguous-session', 'first'),
+      ('anonymous-session', 'first'),
+    ]) {
+      final result = await const IngestClaudeStatuslineCommand().run(
+        arguments: [
+          '--database',
+          path,
+          '--observed-at',
+          now.add(const Duration(minutes: 15)).toIso8601String(),
+        ],
+        standardInput: jsonEncode({
+          'session_id': session,
+          'account_uuid': attemptedUser,
+          'organization_uuid': 'org',
+          'rate_limits': {
+            'seven_day': {'used_percentage': 45},
+          },
+        }),
+      );
+      expect(result.exitCode, 0);
+      expect(result.payload['skipped'], isTrue);
+    }
+    final db = sqlite3.open(path, mode: OpenMode.readOnly);
+    addTearDown(db.close);
+    expect(db.select('SELECT id FROM quota_snapshots'), hasLength(4));
+  });
 }

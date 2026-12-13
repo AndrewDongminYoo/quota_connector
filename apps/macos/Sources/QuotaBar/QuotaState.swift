@@ -55,8 +55,14 @@ struct Provider: Decodable, Sendable {
 
   let accountKey: String?
   var id: String { provider + "/" + (accountKey ?? "unknown") }
+  var isAntigravity: Bool { provider == "antigravity" }
+  var detailWindows: [QuotaWindow] {
+    guard isAntigravity else { return windows }
+    return windows.filter { $0.key == "gemini:fiveHour" || $0.key == "gemini:sevenDay" }
+  }
   private var weeklyWindow: QuotaWindow? {
     if provider == "claude" { return windows.first { $0.key == "sevenDay" } }
+    if isAntigravity { return windows.first { $0.key == "gemini:sevenDay" } }
     let weekly = windows.filter { $0.windowDurationMins == 10080 }
     return weekly.first { $0.key.hasPrefix("codex:") }
       ?? weekly.first { $0.key.hasPrefix("@fallback:") }
@@ -64,7 +70,13 @@ struct Provider: Decodable, Sendable {
   var weeklyUsage: Double? { weeklyWindow?.usedPercent }
   var weeklyRemaining: Double? { weeklyWindow?.remaining }
   var captureFailed: Bool { capture.map { $0.status != "complete" } ?? false }
-  var name: String { provider == "claude" ? "Claude" : "Codex" }
+  var name: String {
+    switch provider {
+    case "antigravity": "Antigravity"
+    case "claude": "Claude"
+    default: "Codex"
+    }
+  }
 }
 
 struct QuotaWindow: Decodable, Sendable {
@@ -88,6 +100,8 @@ struct QuotaWindow: Decodable, Sendable {
     case "sevenDay": "주간"
     case "codex:primary": "기본"
     case "codex:secondary": "보조"
+    case "gemini:fiveHour": "Gemini 5시간"
+    case "gemini:sevenDay": "Gemini 주간"
     default: key
     }
   }

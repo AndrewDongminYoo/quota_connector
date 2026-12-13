@@ -36,7 +36,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Flutter
-        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
         with:
           flutter-version: 3.50.0
           channel: stable
@@ -53,3 +53,38 @@ jobs:
 
       - name: Test
         run: flutter test
+
+  simulator:
+    name: Build iOS simulator app
+    runs-on: macos-26
+    timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: apps/mobile
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          flutter-version: 3.50.0
+          channel: stable
+          cache: true
+
+      - name: Build without local Apple signing settings
+        run: |
+          test ! -e ios/Flutter/Signing.local.xcconfig
+          flutter build ios --simulator --debug
+
+      - name: Verify the app and iCloud identifiers in the built bundle
+        run: |
+          plist=build/ios/iphonesimulator/Runner.app/Info.plist
+          bundle=$(plutil -extract CFBundleIdentifier raw "$plist")
+          container=$(plutil -extract QuotaICloudContainer raw "$plist")
+          test "$bundle" = com.example.quotaconnector
+          test "$container" = "iCloud.$bundle"
+          /usr/libexec/PlistBuddy -c "Print :NSUbiquitousContainers:$container:NSUbiquitousContainerName" "$plist"

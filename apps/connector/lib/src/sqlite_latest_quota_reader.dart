@@ -71,12 +71,15 @@ Map<String, Object?>? _readCodex(
   required bool hasSnapshotTable,
   required bool hasCaptureAttemptTable,
 }) {
+  // Resolve ties to one account before loading that capture's windows.
   if (hasCaptureAttemptTable) {
+    final account = accountColumn(database, 'account_quota_capture_attempts');
     final captureRows = database.select('''
-      SELECT observed_at_ms, source_version, status, error_category
+      SELECT observed_at_ms, source_version, status, error_category,
+        $account AS account_key
       FROM account_quota_capture_attempts
       WHERE provider = 'codex'
-      ORDER BY observed_at_ms DESC
+      ORDER BY observed_at_ms DESC, account_key COLLATE BINARY DESC
       LIMIT 1
     ''');
     if (captureRows.isNotEmpty) {
@@ -97,7 +100,7 @@ Map<String, Object?>? _readCodex(
         'windows': status == 'failed'
             ? null
             : hasSnapshotTable
-            ? _readCodexWindows(database, observedAtMs)
+            ? _readCodexWindows(database, observedAtMs, capture['account_key'])
             : <Map<String, Object?>>[],
       };
     }
@@ -107,26 +110,36 @@ Map<String, Object?>? _readCodex(
     return null;
   }
 
+  final account = accountColumn(database, 'account_quota_window_snapshots');
   final rows = database.select('''
-    SELECT max(observed_at_ms) AS observed_at_ms
+    SELECT observed_at_ms, $account AS account_key
     FROM account_quota_window_snapshots
     WHERE provider = 'codex'
+    ORDER BY observed_at_ms DESC, account_key COLLATE BINARY DESC
+    LIMIT 1
   ''');
-  final latestObservedAtMs = rows.single['observed_at_ms'];
-  if (latestObservedAtMs == null) {
+  if (rows.isEmpty) {
     return null;
   }
+  final latest = rows.single;
+  final latestObservedAtMs = _requiredInt(latest['observed_at_ms']);
 
   return {
     'observedAt': _requiredTimestamp(latestObservedAtMs),
-    'windows': _readCodexWindows(database, latestObservedAtMs),
+    'windows': _readCodexWindows(
+      database,
+      latestObservedAtMs,
+      latest['account_key'],
+    ),
   };
 }
 
 List<Map<String, Object?>> _readCodexWindows(
   Database database,
   int observedAtMs,
+  Object? account,
 ) {
+  final column = accountColumn(database, 'account_quota_window_snapshots');
   final rows = database.select(
     '''
     SELECT
@@ -139,7 +152,7 @@ List<Map<String, Object?>> _readCodexWindows(
       window_duration_mins,
       resets_at_ms
     FROM account_quota_window_snapshots
-    WHERE provider = 'codex' AND observed_at_ms = ?
+    WHERE provider = 'codex' AND observed_at_ms = ? AND $column IS ?
     ORDER BY
       bucket_key COLLATE BINARY,
       CASE window_slot
@@ -149,7 +162,7 @@ List<Map<String, Object?>> _readCodexWindows(
       END,
       window_slot COLLATE BINARY
   ''',
-    [observedAtMs],
+    [observedAtMs, account],
   );
   return [
     for (final row in rows)

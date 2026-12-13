@@ -39,4 +39,12 @@ An unknown `schemaVersion` is refused rather than rendered, naming both versions
 ## Status
 
 The document source is the app's own documents directory, so a simulator run can be handed a real exported document.
-Moving to the iCloud container replaces the path resolution in `main.dart` and nothing else; that container's identifier follows the bundle identifier `kr.donminzzi.quotaconnector` and is configured together with app signing.
+
+## Apple configuration
+
+A simulator build can use the example identity without a development team.
+To configure a device, copy `ios/Flutter/Signing.local.xcconfig.example` to the ignored `ios/Flutter/Signing.local.xcconfig`.
+Set `DEVELOPMENT_TEAM`, `QUOTA_BUNDLE_ID` and `QUOTA_ICLOUD_CONTAINER` to the identifiers provisioned for Push Notifications and iCloud Documents.
+The container defaults to `iCloud.$(QUOTA_BUNDLE_ID)`.
+The app writes its push registration in that container.
+Configure the [connector](../../README.md#optional-apple-configuration) with the same container and topic.

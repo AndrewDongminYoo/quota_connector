@@ -26,9 +26,11 @@
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>QuotaICloudContainer</key>
+	<string>$(QUOTA_ICLOUD_CONTAINER)</string>
 	<key>NSUbiquitousContainers</key>
 	<dict>
-		<key>iCloud.kr.donminzzi.quotaconnector</key>
+		<key>QUOTA_CONTAINER_KEY</key>
 		<dict>
 			<key>NSUbiquitousContainerIsDocumentScopePublic</key>
 			<true/>

@@ -6,6 +6,9 @@ import 'package:sqlite3/sqlite3.dart';
 import 'installation_secret.dart';
 import 'sqlite_table_support.dart';
 
+const _snapshotTable = 'account_quota_window_snapshots';
+const _attemptTable = 'account_quota_capture_attempts';
+
 final class SqliteAccountQuotaWindowStore {
   SqliteAccountQuotaWindowStore._(this._database);
 
@@ -14,12 +17,42 @@ final class SqliteAccountQuotaWindowStore {
   static SqliteAccountQuotaWindowStore open(String databasePath) {
     File(databasePath).parent.createSync(recursive: true);
     final database = sqlite3.open(databasePath);
-    database.execute('PRAGMA busy_timeout = 100');
-    database.execute('''
-      CREATE TABLE IF NOT EXISTS account_quota_window_snapshots (
+    try {
+      database.execute('PRAGMA busy_timeout = 100');
+      _migrate(database);
+      return SqliteAccountQuotaWindowStore._(database);
+    } on Object {
+      database.close();
+      rethrow;
+    }
+  }
+
+  static void _migrate(Database database) {
+    bool hasAccountPrimaryKey(String table) => database.select(
+      'SELECT 1 FROM pragma_table_info(?) WHERE name = ? AND pk > 0',
+      [table, 'account_key'],
+    ).isNotEmpty;
+
+    if (hasAccountPrimaryKey(_snapshotTable) &&
+        hasAccountPrimaryKey(_attemptTable)) {
+      return;
+    }
+
+    // Rebuild both tables under one writer lock. The partial unique indexes
+    // keep the old duplicate check for NULL accounts, which the primary keys
+    // would otherwise allow to repeat.
+    database.execute('BEGIN IMMEDIATE');
+    try {
+      if (!hasAccountPrimaryKey(_snapshotTable)) {
+        _rebuild(
+          database,
+          _snapshotTable,
+          '''
+      CREATE TABLE $_snapshotTable (
         provider TEXT NOT NULL,
         observed_at_ms INTEGER NOT NULL,
         source_version TEXT,
+        account_key TEXT,
 
         bucket_key TEXT NOT NULL,
         limit_id TEXT,
@@ -35,6 +68,7 @@ final class SqliteAccountQuotaWindowStore {
         PRIMARY KEY (
           provider,
           observed_at_ms,
+          account_key,
           bucket_key,
           window_slot
         ),
@@ -43,28 +77,65 @@ final class SqliteAccountQuotaWindowStore {
           window_duration_mins IS NULL
           OR window_duration_mins > 0
         )
-      )
-    ''');
-    database.execute('''
-      CREATE TABLE IF NOT EXISTS account_quota_capture_attempts (
+      );
+      CREATE UNIQUE INDEX codex_unassigned_windows
+        ON $_snapshotTable (provider, observed_at_ms, bucket_key, window_slot)
+        WHERE account_key IS NULL;
+    ''',
+          'provider, observed_at_ms, source_version, bucket_key, limit_id, '
+              'limit_name, window_slot, used_percent, window_duration_mins, '
+              'resets_at_ms',
+        );
+      }
+      if (!hasAccountPrimaryKey(_attemptTable)) {
+        _rebuild(database, _attemptTable, '''
+      CREATE TABLE $_attemptTable (
         provider TEXT NOT NULL,
         observed_at_ms INTEGER NOT NULL,
         source_version TEXT,
         status TEXT NOT NULL
           CHECK (status IN ('complete', 'degraded', 'failed')),
         error_category TEXT,
+        account_key TEXT,
 
-        PRIMARY KEY (provider, observed_at_ms),
+        PRIMARY KEY (provider, observed_at_ms, account_key),
 
         CHECK (
           (status = 'complete' AND error_category IS NULL)
           OR (status IN ('degraded', 'failed') AND error_category IS NOT NULL)
         )
-      )
-    ''');
-    ensureAccountKey(database, 'account_quota_capture_attempts');
-    ensureAccountKey(database, 'account_quota_window_snapshots');
-    return SqliteAccountQuotaWindowStore._(database);
+      );
+      CREATE UNIQUE INDEX codex_unassigned_attempts
+        ON $_attemptTable (provider, observed_at_ms) WHERE account_key IS NULL;
+    ''', 'provider, observed_at_ms, source_version, status, error_category');
+      }
+      database.execute('COMMIT');
+    } on Object {
+      database.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  static void _rebuild(
+    Database database,
+    String table,
+    String createSql,
+    String columns,
+  ) {
+    final legacy = '${table}_legacy';
+    final hasLegacy = tableExists(database, table);
+    if (hasLegacy) {
+      database.execute('ALTER TABLE $table RENAME TO $legacy');
+    }
+    database.execute(createSql);
+    if (hasLegacy) {
+      final account = accountColumn(database, legacy);
+      database.execute('''
+        INSERT INTO $table ($columns, account_key)
+        SELECT $columns, $account FROM $legacy;
+        DROP TABLE $legacy;
+      ''');
+    }
   }
 
   String identify(String user, String? workspace) => accountKey(

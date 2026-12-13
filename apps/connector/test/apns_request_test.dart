@@ -10,6 +10,7 @@ void main() {
   final authorizationToken = ApnsAuthorizationToken(
     value: 'fixture-provider-authorization',
     issuedAt: _fixtureIssuedAt,
+    topic: 'com.example.custom',
   );
 
   for (final testCase in <({ApnsEnvironment environment, String host})>[
@@ -57,7 +58,7 @@ void main() {
       isTrue,
     );
     expect(request.headers['apns-push-type'], 'alert');
-    expect(request.headers['apns-topic'], 'kr.donminzzi.quotaconnector');
+    expect(request.headers['apns-topic'], 'com.example.custom');
     expect(request.headers['apns-collapse-id'], 'provider-status');
     expect(
       request.headers['apns-expiration'],

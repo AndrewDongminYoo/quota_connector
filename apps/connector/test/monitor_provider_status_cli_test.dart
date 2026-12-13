@@ -27,6 +27,24 @@ void main() {
           '${temporaryDirectory.path}/missing-push-registration.json';
       _saveFreshIncident(databasePath);
 
+      final preview = await _runCli([
+        'monitor-provider-status',
+        '--json',
+        '--database',
+        databasePath,
+        '--registration-file',
+        registrationPath,
+        '--dry-run',
+      ]);
+      expect(preview.exitCode, 0, reason: preview.stderr);
+      expect(jsonDecode(preview.stdout), {
+        'accepted': true,
+        'dryRun': true,
+        'pendingTransitions': 1,
+        'suppressedTransitions': 0,
+      });
+      expect(preview.stdout, isNot(contains(registrationPath)));
+
       final result = await _runCli([
         'monitor-provider-status',
         '--json',
@@ -46,7 +64,11 @@ void main() {
       expect(result.stdout.trim(), jsonEncode(expectedPayload));
       expect(jsonDecode(result.stdout), expectedPayload);
       expect(result.exitCode, 1, reason: result.stderr);
-      expect(result.stderr, isEmpty);
+      // The Dart SDK can print native asset progress before the CLI starts.
+      expect(
+        result.stderr,
+        matches(RegExp(r'^(?:Running build hooks\.\.\.\s*)*$')),
+      );
       expect(result.stdout, isNot(contains(databasePath)));
       expect(result.stdout, isNot(contains(registrationPath)));
       expect(result.stderr, isNot(contains(databasePath)));
@@ -101,7 +123,7 @@ void _saveFreshIncident(String databasePath) {
 
 Future<_CliResult> _runCli(List<String> arguments) async {
   final process = await Process.start(Platform.resolvedExecutable, [
-    '--disable-dart-dev',
+    'run',
     'bin/quota_connector.dart',
     ...arguments,
   ], workingDirectory: Directory.current.path);

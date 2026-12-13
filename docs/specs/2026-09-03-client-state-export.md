@@ -81,11 +81,17 @@ One JSON object, written whole:
 }
 ```
 
-Both providers use the same window shape so the client renders one list rather than two special cases.
+All providers use the same window shape.
+The optional `antigravity` entry has `source` set to `agy` and no account key.
+Only `gemini:fiveHour` (300 minutes) and `gemini:sevenDay` (10080 minutes) are available.
+An absent bucket is omitted from the latest observation and never filled from older data.
+An empty list means no current quota reading.
+A missing reset stays null.
 
 `schemaVersion` is the compatibility gate. A client that does not know a version must say so rather than guess, because the alternative is a confident wrong reading of quota state.
 
-`capture` is null for a provider that records no capture attempts. Only Codex has an attempt table; the Claude status line writes observations directly, so Claude's freshness is `observedAt` alone.
+`capture` is null for a provider that records no capture attempts. Codex uses an attempt table, while Antigravity records errors alongside its observations.
+Claude writes observations directly, so its freshness is `observedAt` alone.
 
 `usedPercent` and `usedPercentAtReset` are rounded to one decimal place, and a trailing `.0` is dropped. A stored percentage is a SQLite real carrying float noise, and the live database holds `56.00000000000001`; the notifier already learned this the expensive way.
 

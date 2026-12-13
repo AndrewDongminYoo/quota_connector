@@ -40,6 +40,8 @@ final class SqliteClientStateReader {
       database.execute('PRAGMA busy_timeout = 100');
       final since = now.subtract(_lookback).millisecondsSinceEpoch;
       final entries = <Map<String, Object?>>[
+        if (tableExists(database, 'antigravity_snapshots'))
+          ..._antigravityProvider(database, since),
         if (tableExists(database, 'quota_snapshots'))
           for (final account in _accounts(database, 'quota_snapshots', since))
             ..._claudeProvider(database, since, account),
@@ -95,11 +97,46 @@ final class SqliteClientStateReader {
 
 // --------------------------------------------------------------- providers
 
+Iterable<Map<String, Object?>> _antigravityProvider(
+  Database db,
+  int since,
+) sync* {
+  final rows = db.select(
+    'SELECT * FROM antigravity_snapshots WHERE observed_at_ms >= ? ORDER BY observed_at_ms',
+    [since],
+  );
+  if (rows.isEmpty) return;
+  final last = rows.last;
+  final windows = <Map<String, Object?>>[];
+  for (final (key, column, minutes) in [
+    ('fiveHour', 'five_hour', 300),
+    ('sevenDay', 'weekly', 10080),
+  ]) {
+    if (last['${column}_used'] == null) continue;
+    final samples = _samples(rows, '${column}_used', '${column}_reset');
+    windows.add({
+      ..._window('gemini:$key', samples),
+      'windowDurationMins': minutes,
+    });
+  }
+  yield {
+    'provider': 'antigravity',
+    'source': 'agy',
+    'observedAt': _iso(last['observed_at_ms'] as int),
+    'capture': {
+      'status': last['error'] == null ? 'complete' : 'failed',
+      'error': last['error'],
+    },
+    'service': null,
+    'windows': windows,
+  };
+}
+
 Iterable<String?> _accounts(Database database, String table, int since) {
   if (!hasAccountKey(database, table)) return [null];
   return database
       .select(
-        'SELECT account_key FROM $table WHERE observed_at_ms >= ? GROUP BY account_key ORDER BY MAX(observed_at_ms) DESC',
+        'SELECT account_key FROM $table WHERE observed_at_ms >= ? GROUP BY account_key ORDER BY MAX(observed_at_ms) DESC, account_key COLLATE BINARY DESC',
         [since],
       )
       .map((row) => row['account_key'] as String?);
@@ -219,11 +256,12 @@ Iterable<Map<String, Object?>> _codexProvider(
 typedef _Capture = ({int observedAtMs, String status, String? error});
 
 _Capture? _latestCapture(Database database) {
+  final account = accountColumn(database, 'account_quota_capture_attempts');
   final rows = database.select('''
-    SELECT observed_at_ms, status, error_category
+    SELECT observed_at_ms, status, error_category, $account AS account_key
     FROM account_quota_capture_attempts
     WHERE provider = 'codex'
-    ORDER BY observed_at_ms DESC
+    ORDER BY observed_at_ms DESC, account_key COLLATE BINARY DESC
     LIMIT 1
   ''');
   if (rows.isEmpty) {

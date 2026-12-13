@@ -91,3 +91,48 @@ let sample = """
   let state = try QuotaState.read(Data(data.utf8))
   #expect(state.providers.last?.percent == "71%")
 }
+
+func sampleWithAntigravity(windows: String) -> String {
+  sample.replacing(
+    #""providers": ["#,
+    with: """
+      "providers": [
+        {"provider":"antigravity","source":"agy","observedAt":"2026-12-13T08:00:00Z",
+         "windows":[\(windows)]},
+      """)
+}
+
+let geminiFiveHour = """
+  {"key":"gemini:fiveHour","windowDurationMins":300,"usedPercent":100,
+   "boundary":"unknown","resetsAt":"2026-12-13T09:00:00Z"}
+  """
+let geminiWeekly = """
+  {"key":"gemini:sevenDay","windowDurationMins":10080,"usedPercent":23,
+   "boundary":"fixed","resetsAt":"2026-12-18T09:00:00Z"}
+  """
+private let unrelatedWeekly = """
+  {"key":"claude_gpt:sevenDay","windowDurationMins":10080,"usedPercent":65,"boundary":"unknown"}
+  """
+
+@MainActor @Test func antigravityShowsOnlyGeminiWeeklyAndFiveHourWindows() throws {
+  let windows = [unrelatedWeekly, geminiFiveHour, geminiWeekly].joined(separator: ",")
+  let json = sampleWithAntigravity(windows: windows)
+  let store = Store()
+  let state = try QuotaState.read(Data(json.utf8))
+  store.state = state
+
+  #expect(store.menuProviders.map(\.name) == ["Antigravity", "Claude", "Codex"])
+  let entry = try #require(store.providers.first)
+  #expect(entry.percent == "77%")
+  #expect(entry.detailWindows.map(\.label) == ["Gemini 5시간", "Gemini 주간"])
+  #expect(entry.detailWindows.map { $0.deadline != nil } == [false, true])
+  #expect(entry.detailWindows[0].detail(at: state.generatedAt) == "Gemini 5시간 0% 남음 · 리셋 미정")
+}
+
+@MainActor @Test func antigravityNeverSubstitutesAnotherWindowForWeeklyBalance() throws {
+  for windows in ["", [geminiFiveHour, unrelatedWeekly].joined(separator: ",")] {
+    let store = Store()
+    store.state = try QuotaState.read(Data(sampleWithAntigravity(windows: windows).utf8))
+    #expect(store.menuProviders.filter { $0.provider == "antigravity" }.map(\.percent) == ["—"])
+  }
+}

@@ -56,7 +56,7 @@ ApnsRequest buildApnsRequest({
       ':path': path,
       'authorization': 'bearer ${authorizationToken.value}',
       'apns-push-type': 'alert',
-      'apns-topic': 'kr.donminzzi.quotaconnector',
+      'apns-topic': authorizationToken.topic,
       'apns-collapse-id': 'provider-status',
       'apns-expiration': '${attemptedAt.millisecondsSinceEpoch ~/ 1000 + 600}',
       'content-type': 'application/json',

@@ -19,10 +19,15 @@ final class ApnsCredentials {
 }
 
 final class ApnsAuthorizationToken {
-  const ApnsAuthorizationToken({required this.value, required this.issuedAt});
+  const ApnsAuthorizationToken({
+    required this.value,
+    required this.issuedAt,
+    this.topic = 'com.example.quotaconnector',
+  });
 
   final String value;
   final DateTime issuedAt;
+  final String topic;
 
   @override
   String toString() => 'ApnsAuthorizationToken(issuedAt: $issuedAt)';
@@ -77,6 +82,7 @@ final class ApnsProviderTokenSigner {
       return ApnsAuthorizationToken(
         value: builder.build().toCompactSerialization(),
         issuedAt: issuedAt,
+        topic: credentials.topic,
       );
     } on Object {
       throw const ApnsProviderTokenSigningException();

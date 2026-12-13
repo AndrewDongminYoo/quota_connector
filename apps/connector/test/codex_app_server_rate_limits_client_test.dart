@@ -121,6 +121,79 @@ void main() {
     },
   );
 
+  for (final scenario in [
+    (
+      name: 'older response without workspace identity',
+      reportedId: null,
+      routedId: null,
+      userId: null,
+      expected: <(String, String?)>[],
+    ),
+    (
+      name: 'older email fallback with experimental routing',
+      reportedId: null,
+      routedId: 'workspace-a',
+      userId: null,
+      expected: [('example@example.invalid', 'workspace-a')],
+    ),
+    (
+      name: 'stable identity without experimental routing',
+      reportedId: 'workspace-a',
+      routedId: null,
+      userId: 'synthetic-user',
+      expected: [('synthetic-user', 'workspace-a')],
+    ),
+    (
+      name: 'conflicting stable and experimental workspace identities',
+      reportedId: 'workspace-a',
+      routedId: 'workspace-b',
+      userId: 'synthetic-user',
+      expected: <(String, String?)>[],
+    ),
+  ]) {
+    test('keeps valid quota observations for ${scenario.name}', () async {
+      final appServer = _appServerForMessages((process, message) {
+        final id = message['id'];
+        switch (id) {
+          case 0:
+            process.emitJson({'id': id, 'result': <String, Object?>{}});
+          case 1:
+            process.emitJson({
+              'id': id,
+              'result': {
+                ..._validResult(),
+                'futureField': <String, Object?>{},
+                if (scenario.reportedId != null)
+                  'accountId': scenario.reportedId,
+              },
+            });
+          case 2:
+            process.emitJson({
+              'id': id,
+              'result': {
+                'account': {
+                  'type': 'chatgpt',
+                  'email': 'example@example.invalid',
+                },
+                if (scenario.userId != null) 'userId': scenario.userId,
+                if (scenario.routedId != null)
+                  'workspaceRouting': {'chatgptAccountId': scenario.routedId},
+              },
+            });
+        }
+      });
+      final client = _clientWithAppServer(appServer);
+      final accounts = <(String, String?)>[];
+
+      final snapshot = await client.read(
+        onAccount: (user, workspace) => accounts.add((user, workspace)),
+      );
+
+      expect(snapshot.windows, hasLength(1));
+      expect(accounts, scenario.expected);
+    });
+  }
+
   test(
     'reports a missing Codex executable without exposing process text',
     () async {

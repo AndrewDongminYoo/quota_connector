@@ -6,7 +6,7 @@ import 'package:quota_connector/src/apns_credentials.dart';
 import 'package:quota_connector/src/keychain_apns_credential_source.dart';
 import 'package:test/test.dart';
 
-const _service = 'kr.donminzzi.quotaconnector.apns';
+const _service = 'com.example.quotaconnector.apns';
 const _accounts = <String>[
   'team-id',
   'key-id',
@@ -27,6 +27,7 @@ void main() {
     final result = await KeychainApnsCredentialSource(runner: runner).load(now);
 
     final available = result as ApnsAuthorizationAvailable;
+    expect(available.token.topic, 'com.example.connector');
     expect(available.token.value == 'cached-authorization', isTrue);
     expect(
       available.token.issuedAt,
