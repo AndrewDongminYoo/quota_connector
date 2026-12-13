@@ -1,17 +1,41 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:quota_connector/src/apns_credentials.dart';
 import 'package:quota_connector/src/apns_delivery.dart';
 import 'package:quota_connector/src/monitor_provider_status_command.dart';
+import 'package:quota_connector/src/provider_status_feed_client.dart';
 import 'package:quota_connector/src/provider_status_transition.dart';
 import 'package:quota_connector/src/push_registration.dart';
 import 'package:quota_connector/src/push_registration_source.dart';
+import 'package:quota_connector/src/sqlite_provider_status_store.dart';
+import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
 void main() {
   final now = DateTime.parse('2026-09-04T01:02:03Z');
   const databasePath = '/tmp/provider-status.sqlite';
   const registrationPath = '/tmp/push-registration.json';
+
+  test('the help example previews a quota-only database without initializing alerts', () async {
+    final directory = Directory.systemTemp.createTempSync();
+    addTearDown(() => directory.deleteSync(recursive: true));
+    final file = File('${directory.path}/quota.sqlite3');
+    final db = sqlite3.open(file.path);
+    db.execute('CREATE TABLE quota_snapshots (id INTEGER PRIMARY KEY)');
+    db.close();
+    final before = file.readAsBytesSync();
+    final result = await MonitorProviderStatusCommand().run([
+      '--json',
+      '--dry-run',
+      '--database',
+      file.path,
+    ]);
+    expect(result.exitCode, 0);
+    expect(result.payload['pendingTransitions'], 0);
+    expect(result.payload['suppressedTransitions'], 0);
+    expect(file.readAsBytesSync(), before);
+  });
 
   group('renderProviderStatusAlert', () {
     test('renders one Claude incident component with the approved text', () {
@@ -123,6 +147,16 @@ void main() {
         name: 'duplicate JSON flag',
         arguments: const ['--json', '--json', '--database', databasePath],
       ),
+      (
+        name: 'duplicate dry-run flag',
+        arguments: const [
+          '--json',
+          '--database',
+          databasePath,
+          '--dry-run',
+          '--dry-run',
+        ],
+      ),
       (name: 'missing database', arguments: const ['--json']),
       (
         name: 'missing database value',
@@ -194,6 +228,91 @@ void main() {
       });
     }
   });
+
+  test(
+    'previews silent baselines and pending incidents without writing',
+    () async {
+      final directory = Directory.systemTemp.createTempSync('monitor-preview-');
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final dbPath = '${directory.path}/quota.sqlite';
+      final pollStore = SqliteProviderStatusStore.open(dbPath);
+      addTearDown(pollStore.close);
+      void savePoll(String provider, List<ProviderStatusComponent> components) {
+        pollStore.savePoll(
+          ProviderStatusPoll(
+            provider: provider,
+            observedAt: now,
+            status: ProviderStatusPollStatus.complete,
+            errorCategory: null,
+            components: components,
+          ),
+        );
+      }
+
+      savePoll('claude', const [
+        (name: 'Claude Code', status: 'operational'),
+        (name: 'Claude API (api.anthropic.com)', status: 'operational'),
+      ]);
+      savePoll('codex', const [
+        (name: 'Codex API', status: 'major_outage'),
+        (name: 'CLI', status: 'operational'),
+      ]);
+
+      final registration = _FakeRegistrationSource(
+        PushRegistrationAvailable(
+          PushRegistration(
+            deviceToken: 'device-token-fixture',
+            environment: ApnsEnvironment.development,
+            registeredAt: now,
+          ),
+        ),
+      );
+      final credentials = _FakeCredentialSource(
+        ApnsAuthorizationAvailable(
+          ApnsAuthorizationToken(value: 'authorization-fixture', issuedAt: now),
+        ),
+      );
+      final delivery = _FakeDelivery(const ApnsDeliverySucceeded());
+      final command = MonitorProviderStatusCommand(
+        registrationSource: registration,
+        credentialSource: credentials,
+        delivery: delivery,
+        clock: () => now,
+      );
+      final args = ['--json', '--database', dbPath];
+      final before = File(dbPath).readAsBytesSync();
+      for (var attempt = 0; attempt < 2; attempt++) {
+        final preview = await command.run([...args, '--dry-run']);
+        expect(preview.exitCode, 0);
+        expect(preview.payload, {
+          'accepted': true,
+          'dryRun': true,
+          'pendingTransitions': 1,
+          'suppressedTransitions': 1,
+        });
+      }
+      expect(File(dbPath).readAsBytesSync(), before);
+      expect(registration.loadCount, 0);
+      expect(credentials.loadCount, 0);
+      expect(delivery.calls, isEmpty);
+
+      final live = await command.run(args);
+      expect(live.exitCode, 0);
+      expect(live.payload['deliveredTransitions'], 1);
+      expect(delivery.calls, hasLength(1));
+      final beforeRepeat = File(dbPath).readAsBytesSync();
+      final claimed = await command.run([...args, '--dry-run']);
+      expect(claimed.exitCode, 0);
+      expect(claimed.payload['pendingTransitions'], 0);
+      expect(claimed.payload['suppressedTransitions'], 0);
+      expect(File(dbPath).readAsBytesSync(), beforeRepeat);
+      final repeat = await command.run(args);
+      expect(repeat.payload['deliveredTransitions'], 0);
+      expect(registration.loadCount, 1);
+      expect(credentials.loadCount, 1);
+      expect(delivery.calls, hasLength(1));
+    },
+  );
 
   test('applies silent baselines and skips all notification inputs', () async {
     final harness = _Harness(

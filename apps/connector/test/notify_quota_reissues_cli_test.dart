@@ -4,8 +4,7 @@ import 'dart:io';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
 
-/// Every case here stays on the first-run path, which records history without
-/// delivering anything, so the suite never puts a banner on a real screen.
+/// The suite exercises the preview and silent backfill paths.
 void main() {
   late Directory temporaryDirectory;
 
@@ -47,6 +46,21 @@ void main() {
       fiveHourResetsAt: '2026-08-31T10:45:00Z',
     );
     database.close();
+
+    final preview = await _runCli([
+      'notify-quota-reissues',
+      '--json',
+      '--database',
+      databasePath,
+      '--dry-run',
+    ]);
+    expect(preview.exitCode, 0, reason: preview.stderr);
+    expect(jsonDecode(preview.stdout), {
+      'accepted': true,
+      'dryRun': true,
+      'pendingTransitions': 0,
+      'suppressedTransitions': 1,
+    });
 
     final result = await _runCli([
       'notify-quota-reissues',

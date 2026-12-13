@@ -12,9 +12,15 @@ typedef _Reissue = ({
   String provider,
   String windowKey,
   int observedAtMs,
+  String accountKey,
   String title,
   String body,
 });
+
+// Legacy rows cannot identify the account that was notified.
+const _legacyAccount = '*';
+const _unassignedAccount = '';
+const _notificationsTable = 'quota_reissue_notifications';
 
 /// Announces every quota re-issue that has not been announced before.
 ///
@@ -32,15 +38,36 @@ final class NotifyQuotaReissuesCommand {
 
   Future<NotifyQuotaReissuesCommandResult> run(List<String> arguments) async {
     final InspectOptions options;
+    final parsedArguments = [...arguments];
+    final dryRunIndex = parsedArguments.indexOf('--dry-run');
+    final dryRun = dryRunIndex >= 0;
+    if (dryRun) {
+      if (dryRunIndex > 0 && parsedArguments[dryRunIndex - 1] == '--database') {
+        return const NotifyQuotaReissuesCommandResult.invalidInput();
+      }
+      parsedArguments.removeAt(dryRunIndex);
+    }
     try {
-      options = InspectOptions.parse(arguments);
+      options = InspectOptions.parse(parsedArguments);
     } on FormatException {
       return const NotifyQuotaReissuesCommandResult.invalidInput();
     }
 
     try {
-      final resets = const SqliteQuotaResetReader().read(options.databasePath);
-      return await _announce(options.databasePath, _reissues(resets));
+      final now = _clock().toUtc();
+      final resets = const SqliteQuotaResetReader().read(
+        options.databasePath,
+        now: now,
+      );
+      final reissues = _reissues(resets);
+      if (dryRun) {
+        return _preview(options.databasePath, reissues);
+      }
+      return await _announce(
+        options.databasePath,
+        reissues,
+        now.millisecondsSinceEpoch,
+      );
     } on FormatException {
       return const NotifyQuotaReissuesCommandResult.notificationFailure();
     } on FileSystemException {
@@ -53,26 +80,24 @@ final class NotifyQuotaReissuesCommand {
   Future<NotifyQuotaReissuesCommandResult> _announce(
     String databasePath,
     List<_Reissue> reissues,
+    int notifiedAtMs,
   ) async {
     final database = sqlite3.open(databasePath);
     try {
       database.execute('PRAGMA busy_timeout = 100');
 
-      final notifiedAtMs = _clock().toUtc().millisecondsSinceEpoch;
-
-      // An existing table on a database that already holds history would put
-      // one banner on screen per historical re-issue, so the first run
-      // remembers everything it found and announces none of it.
-      //
-      // Creating the table and filling it share one transaction, which is what
-      // makes the table's existence a sound record of "the backfill finished".
-      // As two statements a run could die between them, and the next run would
-      // read the empty table as an established one and announce the whole
-      // history. Emptiness cannot stand in for that either: a first run that
-      // found no re-issues leaves the table empty, and treating that as
-      // unfinished would swallow the first real re-issue instead.
-      if (!tableExists(database, 'quota_reissue_notifications')) {
-        return _backfill(database, reissues, notifiedAtMs);
+      final backfilled = _prepareNotifications(
+        database,
+        reissues,
+        notifiedAtMs,
+      );
+      if (backfilled != null) {
+        return NotifyQuotaReissuesCommandResult.success(
+          backfilled: true,
+          recorded: backfilled,
+          delivered: 0,
+          failed: 0,
+        );
       }
 
       var recorded = 0;
@@ -108,41 +133,110 @@ final class NotifyQuotaReissuesCommand {
   }
 }
 
-/// Records history without announcing it, in one transaction with the table.
-NotifyQuotaReissuesCommandResult _backfill(
+NotifyQuotaReissuesCommandResult _preview(
+  String databasePath,
+  List<_Reissue> reissues,
+) {
+  final database = sqlite3.open(databasePath, mode: OpenMode.readOnly);
+  try {
+    database.execute('PRAGMA busy_timeout = 100');
+    database.execute('BEGIN');
+    final keys = {
+      for (final event in reissues)
+        (event.provider, event.windowKey, event.observedAtMs, event.accountKey),
+    };
+    if (!tableExists(database, _notificationsTable)) {
+      return NotifyQuotaReissuesCommandResult.preview(
+        pending: 0,
+        suppressed: keys.length,
+      );
+    }
+    final hasAccounts = hasAccountKey(database, _notificationsTable);
+    final pending = keys.where((key) {
+      final claimed = database.select(
+        '''
+          SELECT 1 FROM $_notificationsTable
+          WHERE provider = ? AND window_key = ? AND observed_at_ms = ?
+          ${hasAccounts ? 'AND account_key IN (?, ?)' : ''}
+        ''',
+        [
+          key.$1,
+          key.$2,
+          key.$3,
+          if (hasAccounts) ...[key.$4, _legacyAccount],
+        ],
+      );
+      return claimed.isEmpty;
+    }).length;
+    return NotifyQuotaReissuesCommandResult.preview(
+      pending: pending,
+      suppressed: 0,
+    );
+  } finally {
+    database.close();
+  }
+}
+
+/// Migrates existing claims, or records historical events on the first run.
+///
+/// The table and its seed rows commit together even when the history is empty.
+/// An existing accountless claim suppresses the entire timestamp and window,
+/// since assigning the claim to any current account could replay an alert.
+int? _prepareNotifications(
   Database database,
   List<_Reissue> reissues,
   int notifiedAtMs,
 ) {
-  database.execute('BEGIN');
+  database.execute('BEGIN IMMEDIATE');
   try {
-    database.execute('''
-      CREATE TABLE quota_reissue_notifications (
-        provider TEXT NOT NULL,
-        window_key TEXT NOT NULL,
-        observed_at_ms INTEGER NOT NULL,
-        notified_at_ms INTEGER NOT NULL,
-        delivered INTEGER NOT NULL CHECK (delivered IN (0, 1)),
-        PRIMARY KEY (provider, window_key, observed_at_ms)
-      )
-    ''');
-    var recorded = 0;
-    for (final reissue in reissues) {
-      if (_claim(database, reissue, notifiedAtMs)) {
-        recorded++;
+    int? backfilled;
+    if (!tableExists(database, _notificationsTable)) {
+      _createNotificationsTable(database);
+      var recorded = 0;
+      for (final reissue in reissues) {
+        if (_claim(database, reissue, notifiedAtMs)) {
+          recorded++;
+        }
       }
+      backfilled = recorded;
+    } else if (!hasAccountKey(database, _notificationsTable)) {
+      const previousTable = '${_notificationsTable}_legacy';
+      database.execute(
+        'ALTER TABLE $_notificationsTable RENAME TO $previousTable',
+      );
+      _createNotificationsTable(database);
+      database.execute(
+        '''
+        INSERT INTO $_notificationsTable (
+          provider, window_key, observed_at_ms, account_key, notified_at_ms, delivered
+        )
+        SELECT provider, window_key, observed_at_ms, ?, notified_at_ms, delivered
+        FROM $previousTable
+      ''',
+        [_legacyAccount],
+      );
+      database.execute('DROP TABLE $previousTable');
     }
     database.execute('COMMIT');
-    return NotifyQuotaReissuesCommandResult.success(
-      backfilled: true,
-      recorded: recorded,
-      delivered: 0,
-      failed: 0,
-    );
+    return backfilled;
   } on Object {
     database.execute('ROLLBACK');
     rethrow;
   }
+}
+
+void _createNotificationsTable(Database database) {
+  database.execute('''
+    CREATE TABLE $_notificationsTable (
+      provider TEXT NOT NULL,
+      window_key TEXT NOT NULL,
+      observed_at_ms INTEGER NOT NULL,
+      account_key TEXT NOT NULL,
+      notified_at_ms INTEGER NOT NULL,
+      delivered INTEGER NOT NULL CHECK (delivered IN (0, 1)),
+      PRIMARY KEY (provider, window_key, observed_at_ms, account_key)
+    )
+  ''');
 }
 
 /// Takes ownership of one re-issue, returning false when it was already taken.
@@ -152,11 +246,26 @@ NotifyQuotaReissuesCommandResult _backfill(
 bool _claim(Database database, _Reissue reissue, int notifiedAtMs) {
   database.execute(
     '''
-      INSERT OR IGNORE INTO quota_reissue_notifications (
-        provider, window_key, observed_at_ms, notified_at_ms, delivered
-      ) VALUES (?, ?, ?, ?, 0)
+      INSERT OR IGNORE INTO $_notificationsTable (
+        provider, window_key, observed_at_ms, account_key, notified_at_ms, delivered
+      )
+      SELECT ?, ?, ?, ?, ?, 0
+      WHERE NOT EXISTS (
+        SELECT 1 FROM $_notificationsTable
+        WHERE provider = ? AND window_key = ? AND observed_at_ms = ? AND account_key = ?
+      )
     ''',
-    [reissue.provider, reissue.windowKey, reissue.observedAtMs, notifiedAtMs],
+    [
+      reissue.provider,
+      reissue.windowKey,
+      reissue.observedAtMs,
+      reissue.accountKey,
+      notifiedAtMs,
+      reissue.provider,
+      reissue.windowKey,
+      reissue.observedAtMs,
+      _legacyAccount,
+    ],
   );
   return database.updatedRows > 0;
 }
@@ -164,25 +273,30 @@ bool _claim(Database database, _Reissue reissue, int notifiedAtMs) {
 void _markDelivered(Database database, _Reissue reissue) {
   database.execute(
     '''
-      UPDATE quota_reissue_notifications
+      UPDATE $_notificationsTable
       SET delivered = 1
-      WHERE provider = ? AND window_key = ? AND observed_at_ms = ?
+      WHERE provider = ? AND window_key = ? AND observed_at_ms = ? AND account_key = ?
     ''',
-    [reissue.provider, reissue.windowKey, reissue.observedAtMs],
+    [
+      reissue.provider,
+      reissue.windowKey,
+      reissue.observedAtMs,
+      reissue.accountKey,
+    ],
   );
 }
 
-/// Flattens both providers' re-issues into announcement order.
+/// Flattens provider transitions into announcement order.
 List<_Reissue> _reissues(Map<String, Object?> resets) {
   return [
-    ..._provider(resets['claude'], 'claude', _claudeReissue),
-    ..._provider(resets['codex'], 'codex', _codexReissue),
+    ..._provider(resets['claude'], _claudeReissue),
+    ..._provider(resets['codex'], _codexReissue),
+    ..._provider(resets['antigravity'], _antigravityTransition),
   ];
 }
 
 Iterable<_Reissue> _provider(
   Object? events,
-  String provider,
   _Reissue Function(Map<String, Object?>) convert,
 ) {
   if (events is! List) {
@@ -191,12 +305,27 @@ Iterable<_Reissue> _provider(
   return events.cast<Map<String, Object?>>().map(convert);
 }
 
+_Reissue _antigravityTransition(Map<String, Object?> event) {
+  final window = event['window']! as String;
+  final label = window == 'gemini:fiveHour' ? 'five-hour' : 'weekly';
+  final kind = event['kind']! as String;
+  return (
+    provider: 'antigravity',
+    windowKey: window,
+    observedAtMs: _observedAtMs(event),
+    accountKey: _unassignedAccount,
+    title: 'Antigravity quota $kind',
+    body: 'Gemini $label quota $kind.',
+  );
+}
+
 _Reissue _claudeReissue(Map<String, Object?> event) {
   final window = event['window']! as String;
   return (
     provider: 'claude',
     windowKey: window,
     observedAtMs: _observedAtMs(event),
+    accountKey: event['accountKey'] as String? ?? _unassignedAccount,
     title: 'Claude quota re-issued',
     body: '$window ${_movement(event)}${_earlySuffix(event)}',
   );
@@ -209,6 +338,7 @@ _Reissue _codexReissue(Map<String, Object?> event) {
     provider: 'codex',
     windowKey: '$bucket:$slot',
     observedAtMs: _observedAtMs(event),
+    accountKey: event['accountKey'] as String? ?? _unassignedAccount,
     title: 'Codex quota re-issued',
     body: '$bucket $slot ${_movement(event)}${_earlySuffix(event)}',
   );
@@ -249,6 +379,16 @@ DateTime _utcNow() => DateTime.now().toUtc();
 
 final class NotifyQuotaReissuesCommandResult {
   const NotifyQuotaReissuesCommandResult._(this.exitCode, this.payload);
+
+  NotifyQuotaReissuesCommandResult.preview({
+    required int pending,
+    required int suppressed,
+  }) : this._(0, {
+         'accepted': true,
+         'dryRun': true,
+         'pendingTransitions': pending,
+         'suppressedTransitions': suppressed,
+       });
 
   NotifyQuotaReissuesCommandResult.success({
     required bool backfilled,

@@ -4,6 +4,7 @@ import 'package:sqlite3/sqlite3.dart';
 
 import 'provider_status_feed_client.dart';
 import 'provider_status_transition.dart';
+import 'sqlite_table_support.dart';
 
 final class SqliteProviderStatusTransitionStore
     implements ProviderStatusTransitionStore {
@@ -48,13 +49,54 @@ final class SqliteProviderStatusTransitionStore
   ProviderStatusApplicationResult applyLatest({
     required DateTime now,
     required bool allowNotificationClaims,
+  }) => _applyLatest(
+    now: now,
+    allowNotificationClaims: allowNotificationClaims,
+    preview: false,
+  ).result;
+
+  /// Counts pending alerts and silent baselines without creating any tables
+  /// or writing either notification state or delivery history.
+  static ({int pending, int suppressed}) previewLatest(
+    String databasePath, {
+    required DateTime now,
+  }) {
+    final database = sqlite3.open(databasePath, mode: OpenMode.readOnly);
+    final store = SqliteProviderStatusTransitionStore._(database);
+    try {
+      database.execute('PRAGMA busy_timeout = 100');
+      if (!tableExists(database, 'provider_status_poll_attempts')) {
+        return (pending: 0, suppressed: 0);
+      }
+      final application = store._applyLatest(
+        now: now,
+        allowNotificationClaims: false,
+        preview: true,
+      );
+      return (
+        pending: application.result.pendingTransitionCount,
+        suppressed: application.suppressed,
+      );
+    } finally {
+      store.close();
+    }
+  }
+
+  ({ProviderStatusApplicationResult result, int suppressed}) _applyLatest({
+    required DateTime now,
+    required bool allowNotificationClaims,
+    required bool preview,
   }) {
     final nowMs = now.toUtc().millisecondsSinceEpoch;
     final transitions = <ProviderStatusTransition>[];
     var pendingTransitionCount = 0;
+    var suppressed = 0;
 
-    _database.execute('BEGIN IMMEDIATE');
+    _database.execute(preview ? 'BEGIN' : 'BEGIN IMMEDIATE');
     try {
+      final hasNotificationStates =
+          !preview ||
+          tableExists(_database, 'provider_status_notification_states');
       final latestPolls = _database.select('''
         SELECT attempts.provider,
                attempts.observed_at_ms,
@@ -103,27 +145,32 @@ final class SqliteProviderStatusTransitionStore
                     component.name == name && component.status == 'operational',
               ),
             );
-        final stateRow = _database.select(
-          '''
+        final stateRow = hasNotificationStates
+            ? _database.select(
+                '''
             SELECT state
             FROM provider_status_notification_states
             WHERE provider = ?
-          ''',
-          [provider],
-        );
-        final currentState = stateRow.isEmpty
+                ''',
+                [provider],
+              )
+            : null;
+        final currentState = stateRow == null || stateRow.isEmpty
             ? null
             : ProviderNotificationState.values.byName(
                 stateRow.single['state'] as String,
               );
 
         if (currentState == null && completeAndOperational) {
-          _writeState(
-            provider: provider,
-            state: ProviderNotificationState.operational,
-            observedAtMs: observedAtMs,
-            transitionedAtMs: nowMs,
-          );
+          suppressed++;
+          if (!preview) {
+            _writeState(
+              provider: provider,
+              state: ProviderNotificationState.operational,
+              observedAtMs: observedAtMs,
+              transitionedAtMs: nowMs,
+            );
+          }
           continue;
         }
 
@@ -186,9 +233,12 @@ final class SqliteProviderStatusTransitionStore
         );
       }
       _database.execute('COMMIT');
-      return ProviderStatusApplicationResult(
-        claim: claim,
-        pendingTransitionCount: pendingTransitionCount,
+      return (
+        result: ProviderStatusApplicationResult(
+          claim: claim,
+          pendingTransitionCount: pendingTransitionCount,
+        ),
+        suppressed: suppressed,
       );
     } catch (_) {
       _database.execute('ROLLBACK');

@@ -44,6 +44,16 @@ final class MonitorProviderStatusCommand {
     }
 
     try {
+      if (options.dryRun) {
+        final preview = SqliteProviderStatusTransitionStore.previewLatest(
+          options.databasePath,
+          now: _clock().toUtc(),
+        );
+        return MonitorProviderStatusCommandResult.preview(
+          pending: preview.pending,
+          suppressed: preview.suppressed,
+        );
+      }
       final store = _transitionStoreFactory(options.databasePath);
       try {
         return await _runWithStore(store, options);
@@ -147,6 +157,16 @@ final class MonitorProviderStatusCommandResult {
   const MonitorProviderStatusCommandResult.monitorFailure()
     : this._(1, const {'accepted': false, 'error': 'monitor_failed'});
 
+  MonitorProviderStatusCommandResult.preview({
+    required int pending,
+    required int suppressed,
+  }) : this._(0, {
+         'accepted': true,
+         'dryRun': true,
+         'pendingTransitions': pending,
+         'suppressedTransitions': suppressed,
+       });
+
   MonitorProviderStatusCommandResult.success({
     int pendingTransitions = 0,
     int claimedTransitions = 0,
@@ -241,20 +261,30 @@ DateTime _utcNow() => DateTime.now().toUtc();
 final class _MonitorOptions {
   const _MonitorOptions({
     required this.databasePath,
+    required this.dryRun,
     required this.registrationPath,
   });
 
   final String databasePath;
+  final bool dryRun;
   final String? registrationPath;
 
   factory _MonitorOptions.parse(List<String> arguments) {
     String? databasePath;
     String? registrationPath;
+    var dryRun = false;
     var registrationPathSeen = false;
     var jsonRequested = false;
 
     for (var index = 0; index < arguments.length; index++) {
       final argument = arguments[index];
+      if (argument == '--dry-run') {
+        if (dryRun) {
+          throw const FormatException('The dry-run flag may appear once.');
+        }
+        dryRun = true;
+        continue;
+      }
       if (argument == '--json') {
         if (jsonRequested) {
           throw const FormatException('The JSON flag may appear once.');
@@ -297,6 +327,7 @@ final class _MonitorOptions {
     }
     return _MonitorOptions(
       databasePath: databasePath,
+      dryRun: dryRun,
       registrationPath: registrationPath,
     );
   }

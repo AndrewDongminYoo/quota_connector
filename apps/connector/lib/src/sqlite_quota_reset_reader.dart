@@ -25,7 +25,7 @@ typedef _Sample = ({
 final class SqliteQuotaResetReader {
   const SqliteQuotaResetReader();
 
-  Map<String, Object?> read(String databasePath) {
+  Map<String, Object?> read(String databasePath, {DateTime? now}) {
     final database = sqlite3.open(databasePath, mode: OpenMode.readOnly);
     try {
       database.execute('PRAGMA busy_timeout = 100');
@@ -36,11 +36,58 @@ final class SqliteQuotaResetReader {
         'codex': tableExists(database, 'account_quota_window_snapshots')
             ? _readCodex(database)
             : null,
+        if (tableExists(database, 'antigravity_snapshots'))
+          'antigravity': _readAntigravity(database, now ?? DateTime.now()),
       };
     } finally {
       database.close();
     }
   }
+}
+
+const _antigravityFreshness = Duration(minutes: 10);
+
+List<Map<String, Object?>> _readAntigravity(Database database, DateTime now) {
+  final nowMs = now.millisecondsSinceEpoch;
+  final maxAge = _antigravityFreshness.inMilliseconds;
+  final rows = database.select(
+    '''
+      SELECT observed_at_ms, error, five_hour_used, weekly_used
+      FROM antigravity_snapshots
+      WHERE source = 'agy' AND observed_at_ms > ? AND observed_at_ms <= ?
+      ORDER BY observed_at_ms
+    ''',
+    [nowMs - 2 * maxAge, nowMs],
+  );
+
+  final events = <Map<String, Object?>>[];
+  for (final (window, column) in const [
+    ('gemini:fiveHour', 'five_hour_used'),
+    ('gemini:sevenDay', 'weekly_used'),
+  ]) {
+    (num, int)? previous;
+    for (final row in rows) {
+      final used = row[column];
+      if (row['error'] != null || used is! num) {
+        previous = null;
+        continue;
+      }
+      final observedAt = _requiredInt(row['observed_at_ms']);
+      final exhausted = used == 100;
+      if (previous case (final before, final beforeAt)
+          when observedAt - beforeAt < maxAge &&
+              nowMs - observedAt < maxAge &&
+              exhausted != (before == 100)) {
+        events.add({
+          'observedAt': _iso(observedAt),
+          'window': window,
+          'kind': exhausted ? 'exhausted' : 'recovered',
+        });
+      }
+      previous = (used, observedAt);
+    }
+  }
+  return _sorted(events, 'window');
 }
 
 List<Map<String, Object?>> _readClaude(Database database) {
