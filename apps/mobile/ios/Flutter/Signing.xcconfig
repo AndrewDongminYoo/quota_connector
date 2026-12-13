@@ -1,0 +1,3 @@
+QUOTA_BUNDLE_ID = com.example.quotaconnector
+QUOTA_ICLOUD_CONTAINER = iCloud.$(QUOTA_BUNDLE_ID)
+#include? "Signing.local.xcconfig"

@@ -4,7 +4,7 @@ import UIKit
 import UserNotifications
 
 final class PushRegistrationCoordinator {
-  static let channelName = "kr.donminzzi.quotaconnector/push-registration"
+  static let channelName = "quota_connector/push-registration"
 
   private let getAuthorizationStatus: (@escaping (UNAuthorizationStatus) -> Void) -> Void
   private let requestAuthorization: (UNAuthorizationOptions, @escaping (Bool) -> Void) -> Void
@@ -71,9 +71,10 @@ final class PushRegistrationCoordinator {
         #endif
       },
       iCloudContainerURL: {
-        FileManager.default.url(
-          forUbiquityContainerIdentifier: "iCloud.kr.donminzzi.quotaconnector"
-        )
+        guard let identifier = Bundle.main.object(forInfoDictionaryKey: "QuotaICloudContainer") as? String,
+          !identifier.isEmpty
+        else { return nil }
+        return FileManager.default.url(forUbiquityContainerIdentifier: identifier)
       },
       writeData: { data, url, options in
         try FileManager.default.createDirectory(

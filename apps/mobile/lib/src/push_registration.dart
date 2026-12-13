@@ -1,7 +1,6 @@
 import 'package:flutter/services.dart';
 
-const pushRegistrationChannelName =
-    'kr.donminzzi.quotaconnector/push-registration';
+const pushRegistrationChannelName = 'quota_connector/push-registration';
 
 enum PushPermission { unavailable, notDetermined, denied, authorized }
 

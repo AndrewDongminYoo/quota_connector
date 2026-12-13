@@ -118,6 +118,7 @@ final class KeychainApnsCredentialSource implements ApnsCredentialSource {
         return ApnsAuthorizationAvailable(
           ApnsAuthorizationToken(
             value: cachedValue,
+            topic: credentials.topic,
             issuedAt: DateTime.fromMillisecondsSinceEpoch(
               cachedIssuedAtSeconds * 1000,
               isUtc: true,
@@ -218,7 +219,9 @@ final class KeychainApnsCredentialSource implements ApnsCredentialSource {
   }
 }
 
-const _service = 'kr.donminzzi.quotaconnector.apns';
+final _service =
+    Platform.environment['QUOTA_APNS_SERVICE'] ??
+    'com.example.quotaconnector.apns';
 const _providerTokenLifetimeSeconds = 20 * 60;
 const _missingItemExitCode = 44;
 const _processTerminationTimeout = Duration(seconds: 1);

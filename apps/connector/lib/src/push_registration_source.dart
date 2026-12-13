@@ -32,7 +32,9 @@ final class ICloudPushRegistrationSource implements PushRegistrationSource {
   }
 }
 
-const _iCloudContainerIdentifier = 'iCloud.kr.donminzzi.quotaconnector';
+final _iCloudContainerIdentifier =
+    Platform.environment['QUOTA_ICLOUD_CONTAINER'] ??
+    'iCloud.com.example.quotaconnector';
 const _registrationFileName = 'push-registration.json';
 final _lowercaseHexadecimal = RegExp(r'^[0-9a-f]+$');
 
