@@ -29,10 +29,68 @@ final class SqliteQuotaSnapshotStore {
       )
     ''');
     ensureAccountKey(database, 'quota_snapshots');
+    database.execute('''
+      CREATE TABLE IF NOT EXISTS claude_session_accounts (
+        session_key TEXT PRIMARY KEY NOT NULL,
+        account_key TEXT
+      );
+      CREATE INDEX IF NOT EXISTS quota_snapshots_session
+        ON quota_snapshots (provider, session_key);
+    ''');
     return SqliteQuotaSnapshotStore._(
       database,
       loadOrCreateInstallationSecret(database),
     );
+  }
+
+  /// Binds even throttled sessions so a later login cannot claim them.
+  bool saveStatuslineObservation(
+    ClaudeStatuslineSnapshot snapshot, {
+    required String? account,
+    required Duration captureInterval,
+  }) {
+    _database.execute('BEGIN IMMEDIATE');
+    try {
+      final matches = _sessionMatchesAccount(snapshot.sessionKey, account);
+      final latest = matches ? latestObservedAt(account: account) : null;
+      final eligible =
+          matches &&
+          (latest == null ||
+              snapshot.observedAt.difference(latest) >= captureInterval);
+      if (eligible) {
+        save(snapshot, account: account);
+      }
+      _database.execute('COMMIT');
+      return eligible;
+    } on Object {
+      _database.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  bool _sessionMatchesAccount(String sessionKey, String? account) {
+    final binding = _database.select(
+      'SELECT account_key FROM claude_session_accounts WHERE session_key = ?',
+      [sessionKey],
+    );
+    if (binding.isNotEmpty) return binding.single['account_key'] == account;
+
+    final history = _database.select(
+      '''
+      SELECT DISTINCT account_key
+      FROM quota_snapshots
+      WHERE provider = 'claude' AND session_key = ?
+      LIMIT 2
+      ''',
+      [sessionKey],
+    );
+    if (history.length > 1) return false;
+    final initial = history.isEmpty ? account : history.single['account_key'];
+    _database.execute(
+      'INSERT INTO claude_session_accounts (session_key, account_key) VALUES (?, ?)',
+      [sessionKey, initial],
+    );
+    return initial == account;
   }
 
   DateTime? latestObservedAt({String? account}) {

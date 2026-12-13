@@ -45,12 +45,13 @@ final class IngestClaudeStatuslineCommand {
             user is String && user.isNotEmpty && org is String && org.isNotEmpty
             ? accountKey(store.installationSecret, 'claude', user, org)
             : null;
-        final latest = store.latestObservedAt(account: account);
-        if (latest != null &&
-            snapshot.observedAt.difference(latest) < captureInterval) {
+        if (!store.saveStatuslineObservation(
+          snapshot,
+          account: account,
+          captureInterval: captureInterval,
+        )) {
           return const IngestCommandResult.skipped();
         }
-        store.save(snapshot, account: account);
       } finally {
         store.close();
       }
