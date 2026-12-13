@@ -180,7 +180,7 @@ NotifyQuotaReissuesCommandResult _preview(
 /// Migrates existing claims, or records historical events on the first run.
 ///
 /// The table and its seed rows commit together even when the history is empty.
-/// An existing accountless claim suppresses the entire timestamp and window,
+/// A legacy claim without an account suppresses the entire timestamp and window,
 /// since assigning the claim to any current account could replay an alert.
 int? _prepareNotifications(
   Database database,

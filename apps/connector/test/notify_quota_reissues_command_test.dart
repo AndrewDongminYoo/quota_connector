@@ -404,7 +404,7 @@ void main() {
     },
   );
 
-  test('preserves an accountless legacy claim across preview and upgrade', () async {
+  test('preserves a legacy claim without an account across preview and upgrade', () async {
     final database = sqlite3.open(databasePath);
     _createCodexSchema(database, accountScoped: true);
     _insertCodexAccountReissue(database, account: 'fixture-account-a');
