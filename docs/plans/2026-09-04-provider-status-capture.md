@@ -2017,7 +2017,7 @@ Then `launchctl print "gui/$(id -u)/com.dongminyu.quota-connector.export" | grep
 
 - [ ] **Step 4: Register the fourth job**
 
-Write `$HOME/Library/LaunchAgents/com.dongminyu.quota-connector.status.plist` as a copy of the export plist with `Label` set to `com.dongminyu.quota-connector.status` and `ProgramArguments` set to the bundle binary, `capture-provider-status`, `--json`, `--database`, `/Users/dongminyu/.local/state/quota_connector/quota.sqlite3`. Keep `EnvironmentVariables`, `WorkingDirectory`, `RunAtLoad`, and `StartInterval` 300 as they are.
+Write `$HOME/Library/LaunchAgents/com.dongminyu.quota-connector.status.plist` as a copy of the export plist with `Label` set to `com.dongminyu.quota-connector.status` and `ProgramArguments` set to the bundle binary, `capture-provider-status`, `--json`, `--database`, `$HOME/.local/state/quota_connector/quota.sqlite3`. Keep `EnvironmentVariables`, `WorkingDirectory`, `RunAtLoad`, and `StartInterval` 300 as they are.
 
 Announce, then `launchctl bootstrap "gui/$(id -u)" "$HOME/Library/LaunchAgents/com.dongminyu.quota-connector.status.plist"`.
 
