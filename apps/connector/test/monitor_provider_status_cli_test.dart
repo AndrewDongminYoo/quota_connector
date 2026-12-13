@@ -64,7 +64,11 @@ void main() {
       expect(result.stdout.trim(), jsonEncode(expectedPayload));
       expect(jsonDecode(result.stdout), expectedPayload);
       expect(result.exitCode, 1, reason: result.stderr);
-      expect(result.stderr, isEmpty);
+      // The Dart SDK can print native asset progress before the CLI starts.
+      expect(
+        result.stderr,
+        matches(RegExp(r'^(?:Running build hooks\.\.\.\s*)*$')),
+      );
       expect(result.stdout, isNot(contains(databasePath)));
       expect(result.stdout, isNot(contains(registrationPath)));
       expect(result.stderr, isNot(contains(databasePath)));
