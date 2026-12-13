@@ -1,0 +1,110 @@
+name: Refresh Codex schemas
+
+on:
+  schedule:
+    - cron: 23 7 * * *
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codex-schema-refresh
+  cancel-in-progress: false
+
+jobs:
+  generate:
+    if: github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      changed: ${{ steps.generate.outputs.changed }}
+      compatibility: ${{ steps.compatibility.outcome }}
+      version: ${{ steps.generate.outputs.version }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.20.0
+
+      - name: Generate both schema modes
+        id: generate
+        run: |
+          fixtures=tool/fixtures/codex_app_server
+          version=$(npm view @openai/codex@latest version)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$version" = "$(cat "$fixtures/version.txt")" ]; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          npm install --ignore-scripts --no-audit --no-fund --prefix "$RUNNER_TEMP/codex" "@openai/codex@$version"
+          CODEX_SCHEMA_BIN="$RUNNER_TEMP/codex/node_modules/.bin/codex" \
+            bash tool/generate_codex_schemas.sh "$version" "$RUNNER_TEMP/candidate"
+          if diff -qr "$fixtures/stable" "$RUNNER_TEMP/candidate/stable" &&
+            diff -qr "$fixtures/experimental" "$RUNNER_TEMP/candidate/experimental"; then
+            echo 'changed=false' >> "$GITHUB_OUTPUT"
+          else
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Check candidate compatibility
+        id: compatibility
+        if: steps.generate.outputs.changed == 'true'
+        continue-on-error: true
+        env:
+          CODEX_SCHEMA_FIXTURES: ${{ runner.temp }}/candidate
+        run: node --test tool/codex_schema_contract_test.cjs
+
+      - name: Upload schema candidate
+        if: steps.generate.outputs.changed == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          if-no-files-found: error
+          name: codex-schemas
+          path: ${{ runner.temp }}/candidate
+          retention-days: 1
+
+  publish:
+    if: needs.generate.outputs.changed == 'true'
+    needs: generate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Download schema candidate
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: codex-schemas
+          path: ${{ runner.temp }}/candidate
+
+      - name: Open or update the schema review
+        env:
+          BASE_BRANCH: ${{ github.event.repository.default_branch }}
+          COMPATIBILITY: ${{ needs.generate.outputs.compatibility }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.generate.outputs.version }}
+        run: |
+          bash tool/publish_codex_schemas.sh
+
+      - name: Flag an incompatible update
+        if: needs.generate.outputs.compatibility != 'success'
+        run: |
+          echo '::error::The candidate is incompatible with the consumed schema. See Check candidate compatibility.'
+          exit 1

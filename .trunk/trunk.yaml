@@ -42,7 +42,9 @@ lint:
     - yamllint@1.38.0
   ignore:
     - linters: [prettier]
-      paths: ["**/codex_app_server_0_150_0_schema/**/*.json"]
+      paths:
+        - tool/fixtures/codex_app_server/**/*.json
+        - "**/codex_app_server_0_150_0_schema/**/*.json"
 actions:
   enabled:
     - trunk-announce
