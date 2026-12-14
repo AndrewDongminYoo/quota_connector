@@ -72,7 +72,7 @@ struct Provider: Decodable, Sendable {
   var captureFailed: Bool { capture.map { $0.status != "complete" } ?? false }
   var name: String {
     switch provider {
-    case "antigravity": "Antigravity"
+    case "antigravity": "Gemini"
     case "claude": "Claude"
     default: "Codex"
     }

@@ -39,7 +39,7 @@ jobs:
             logos="$bundle/Contents/Resources/Logos"
           fi
           echo "Checking $logos"
-          for file in claude.svg codex.svg LICENSE; do
+          for file in claude.svg codex.svg gemini.svg LICENSE; do
             cmp "Sources/QuotaBar/Logos/$file" "$logos/$file"
           done
 

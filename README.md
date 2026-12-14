@@ -278,7 +278,8 @@ It does not schedule exports or collect usage.
 The latest observation for each service stays in `providers` for existing readers.
 QuotaBar also reads `otherAccounts` and distinguishes entries by their optional `accountKey` HMAC.
 Use the four-character account menu to assign a local personal or work label.
-The menu bar hides unassigned history once identified observations exist for that provider.
+The menu bar and details panel hide unassigned history while the export includes an identified account for the same provider.
+Gemini appears under its own icon and name using data from Antigravity.
 The panel retains the last observation time for each account in the 24-hour export window.
 The menu percentage and panel bar show the remaining percentage for the Claude seven-day window, the main Codex 10080-minute window or the Antigravity Gemini weekly window.
 A missing weekly window or a legacy Codex export without durations displays a dash.
