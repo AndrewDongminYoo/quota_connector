@@ -227,14 +227,26 @@ struct ProviderRow: View {
         provider.logo
         Text(provider.name)
         if provider.accountKey != nil {
-          Menu(provider.accountLabel(store.labels)) {
+          Menu {
             Button("개인") { store.label(provider, as: "개인") }
             Button("업무") { store.label(provider, as: "업무") }
             Button("기본 이름") { store.label(provider, as: nil) }
+          } label: {
+            HStack(spacing: 4) {
+              Text(provider.accountLabel(store.labels))
+              Image(systemName: "chevron.down")
+                .font(.system(size: 7, weight: .semibold))
+                .accessibilityHidden(true)
+            }
+            .font(.caption)
+            .foregroundStyle(.white.opacity(0.75))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(.white.opacity(0.1), in: Capsule())
           }
-          .menuStyle(.borderlessButton)
+          .buttonStyle(.plain)
+          .menuIndicator(.hidden)
           .fixedSize()
-          .font(.caption)
         } else if !provider.isAntigravity {
           Text("계정 미확인").font(.caption).foregroundStyle(.white.opacity(0.75))
         }

@@ -50,6 +50,48 @@ import Testing
   #expect(corner.alphaComponent == 1)
 }
 
+@MainActor @Test func identifiedAccountMenuHasLightText() throws {
+  let store = Store()
+  let key = String(repeating: "a", count: 64)
+  let json = """
+    {"schemaVersion":2,"generatedAt":"2026-12-13T08:00:00Z","providers":[
+      {"provider":"codex","accountKey":"\(key)","observedAt":"2026-12-13T08:00:00Z","windows":[]}
+    ]}
+    """
+  let state = try QuotaState.read(Data(json.utf8))
+  let provider = try #require(state.providers.first)
+  let host = NSHostingView(
+    rootView: ProviderRow(provider: provider, store: store)
+      .frame(width: 344)
+      .foregroundStyle(.white)
+      .background(Color(white: 0.36))
+      .environment(\.colorScheme, .light))
+  let window = NSWindow(
+    contentRect: NSRect(origin: .zero, size: host.fittingSize),
+    styleMask: .borderless,
+    backing: .buffered,
+    defer: false)
+  window.appearance = NSAppearance(named: .aqua)
+  window.contentView = host
+  window.displayIfNeeded()
+  let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+  host.cacheDisplay(in: host.bounds, to: bitmap)
+  if let directory = ProcessInfo.processInfo.environment["QUOTA_PREVIEW"] {
+    let png = try #require(bitmap.representation(using: .png, properties: [:]))
+    try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("AccountMenu.png"))
+  }
+  let scale = Double(bitmap.pixelsWide) / host.bounds.width
+  let label = Int(72 * scale)..<Int(128 * scale)
+  let header = 0..<Int(18 * scale)
+  let lightText = label.contains { x in
+    header.contains { y in
+      guard let color = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
+      return color.redComponent > 0.65
+    }
+  }
+  #expect(lightText)
+}
+
 @MainActor @Test func menuBarImageFitsBothProviders() throws {
   let providers = try QuotaState.read(Data(sample.utf8)).providers
   let image = try #require(menuBarImage(providers, warning: false))
