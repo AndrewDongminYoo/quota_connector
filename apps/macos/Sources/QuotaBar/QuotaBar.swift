@@ -15,10 +15,6 @@ final class Store: ObservableObject {
     UserDefaults.standard.set(labels, forKey: "accountLabels")
   }
 
-  var menuProviders: [Provider] {
-    let known = Set(providers.filter { $0.accountKey != nil }.map(\.provider))
-    return providers.filter { $0.accountKey != nil || !known.contains($0.provider) }
-  }
   private var refresh: Task<Void, Never>?
 
   deinit { refresh?.cancel() }
@@ -66,10 +62,21 @@ final class Store: ObservableObject {
     }
   }
 
-  var providers: [Provider] {
+  private var supportedProviders: [Provider] {
     state?.providers.filter {
       $0.isAntigravity ? $0.accountKey == nil : ["claude", "codex"].contains($0.provider)
     } ?? []
+  }
+
+  var providers: [Provider] {
+    let supported = supportedProviders
+    let known = Set(supported.filter { $0.accountKey != nil }.map(\.provider))
+    return supported.filter { $0.accountKey != nil || !known.contains($0.provider) }
+  }
+
+  var hiddenCaptureFailures: [Provider] {
+    let visibleIDs = Set(providers.map(\.id))
+    return supportedProviders.filter { $0.captureFailed && !visibleIDs.contains($0.id) }
   }
 
   var stale: Bool { state?.isStale(at: now) == true }
@@ -88,13 +95,13 @@ struct QuotaBar: App {
       Panel(store: store)
     } label: {
       if let image = menuBarImage(
-        store.menuProviders,
-        warning: store.stale || store.providers.contains(where: \.captureFailed),
+        store.providers,
+        warning: store.stale || !store.hiddenCaptureFailures.isEmpty,
         labels: store.labels)
       {
         Image(nsImage: image)
           .accessibilityLabel(
-            store.menuProviders.map {
+            store.providers.map {
               let account = $0.isAntigravity ? "" : " \($0.accountLabel(store.labels))"
               return "\($0.name)\(account) 주간 잔여 \($0.percent)"
             }
@@ -118,11 +125,7 @@ struct QuotaBar: App {
     }
     ForEach(providers, id: \.id) { provider in
       HStack(spacing: 3) {
-        if provider.isAntigravity {
-          Text(provider.name)
-        } else {
-          provider.logo
-        }
+        provider.logo
         if provider.accountKey != nil {
           Text(provider.accountLabel(labels))
         }
@@ -146,7 +149,8 @@ struct QuotaBar: App {
 
 extension Provider {
   @MainActor var logo: some View {
-    let url = Bundle.module.url(forResource: provider, withExtension: "svg", subdirectory: "Logos")
+    let resource = isAntigravity ? "gemini" : provider
+    let url = Bundle.module.url(forResource: resource, withExtension: "svg", subdirectory: "Logos")
     let image = url.flatMap { NSImage(contentsOf: $0) } ?? NSImage(size: .zero)
     return Image(nsImage: image)
       .renderingMode(.template)
@@ -179,6 +183,9 @@ struct Panel: View {
       }
       .foregroundStyle(.white.opacity(0.8))
       if let message = store.message { Text(message) }
+      ForEach(store.hiddenCaptureFailures, id: \.id) { provider in
+        Text("\(provider.name) 수집 실패").foregroundStyle(.orange)
+      }
       let rows = VStack(spacing: 16) {
         ForEach(store.providers, id: \.id) { provider in
           ProviderRow(provider: provider, store: store)
@@ -217,7 +224,7 @@ struct ProviderRow: View {
     let tint = (remaining ?? 100) <= 10 ? Color(red: 237 / 255, green: 114 / 255, blue: 103 / 255) : Color.white
     VStack(alignment: .leading, spacing: 5) {
       HStack(spacing: 6) {
-        if !provider.isAntigravity { provider.logo }
+        provider.logo
         Text(provider.name)
         if provider.accountKey != nil {
           Menu(provider.accountLabel(store.labels)) {

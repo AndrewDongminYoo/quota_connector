@@ -7,16 +7,17 @@ The following bundled material retains its upstream license and attribution.
 
 ## QuotaBar provider icons
 
-The Claude and Codex SVGs in [QuotaBar's resources](apps/macos/Sources/QuotaBar/Logos) are adapted from LobeHub Icons under the MIT License.
+The Claude, Codex and Gemini SVGs in [QuotaBar's resources](apps/macos/Sources/QuotaBar/Logos) are adapted from LobeHub Icons under the MIT License.
 Keep the [LobeHub license and copyright notice](apps/macos/Sources/QuotaBar/Logos/LICENSE) with copies of the SVGs, including when distributing the QuotaBar app bundle.
 
 - [Claude SVG source](https://github.com/lobehub/lobe-icons/blob/f25f22c0e7295a76077fe417d23deeb56eefdf3e/packages/static-svg/icons/claude.svg)
 - [Codex SVG source](https://github.com/lobehub/lobe-icons/blob/63c800e3db6427b3f156f7b88d426ccb3f7277a1/packages/static-svg/icons/codex.svg)
+- [Gemini SVG source](https://github.com/lobehub/lobe-icons/blob/5e2ea967281285843fa246dfd6bb1d5ad9166e2b/packages/static-svg/icons/gemini.svg)
 
 QuotaBar uses the icons to identify the providers whose balances it displays.
-Anthropic and OpenAI retain their respective marks, and the LobeHub license grants no rights to their marks.
+Anthropic, Google and OpenAI retain their respective marks, and the LobeHub license grants no rights to their marks.
 See the [Anthropic Trademark Guidelines](https://www.anthropic.com/legal/trademark-guidelines) and [OpenAI Design Guidelines](https://openai.com/brand/) for applicable brand usage terms.
-Quota Connector is independently developed and has no affiliation with or endorsement by either provider.
+Quota Connector is independently developed and has no affiliation with or endorsement by any provider.
 
 ## Codex App Server schema fixtures
 

@@ -121,7 +121,7 @@ private let unrelatedWeekly = """
   let state = try QuotaState.read(Data(json.utf8))
   store.state = state
 
-  #expect(store.menuProviders.map(\.name) == ["Antigravity", "Claude", "Codex"])
+  #expect(store.providers.map(\.name) == ["Gemini", "Claude", "Codex"])
   let entry = try #require(store.providers.first)
   #expect(entry.percent == "77%")
   #expect(entry.detailWindows.map(\.label) == ["Gemini 5시간", "Gemini 주간"])
@@ -133,6 +133,6 @@ private let unrelatedWeekly = """
   for windows in ["", [geminiFiveHour, unrelatedWeekly].joined(separator: ",")] {
     let store = Store()
     store.state = try QuotaState.read(Data(sampleWithAntigravity(windows: windows).utf8))
-    #expect(store.menuProviders.filter { $0.provider == "antigravity" }.map(\.percent) == ["—"])
+    #expect(store.providers.filter { $0.provider == "antigravity" }.map(\.percent) == ["—"])
   }
 }

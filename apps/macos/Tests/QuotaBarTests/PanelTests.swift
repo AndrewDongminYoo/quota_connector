@@ -73,16 +73,29 @@ import Testing
   store.now = state.generatedAt
   store.state = state
   store.message = nil
-  let menu = try #require(menuBarImage(store.menuProviders, warning: false))
-  let existing = try #require(menuBarImage(Array(store.menuProviders.dropFirst()), warning: false))
+  let menu = try #require(menuBarImage(store.providers, warning: false))
+  let existing = try #require(menuBarImage(Array(store.providers.dropFirst()), warning: false))
   #expect(menu.isTemplate)
   #expect(menu.size.height == 16)
-  #expect(menu.size.width > existing.size.width + 70)
+  #expect((40...70).contains(menu.size.width - existing.size.width))
+  let gemini = try #require(store.providers.first)
+  let icon = try #require(ImageRenderer(content: gemini.logo.foregroundStyle(.black)).cgImage)
+  let pixels = NSBitmapImageRep(cgImage: icon)
+  let center = try #require(pixels.colorAt(x: 8, y: 8))
+  #expect(center.alphaComponent > 0.9)
 
   let renderer = ImageRenderer(content: Panel(store: store))
   let panel = try #require(renderer.cgImage)
   #expect(panel.width == 380)
   #expect(panel.height <= 480)
+  if let directory = ProcessInfo.processInfo.environment["QUOTA_PREVIEW"] {
+    let bitmap = try #require(menu.cgImage(forProposedRect: nil, context: nil, hints: nil))
+    for (name, image) in [("GeminiMenu", bitmap), ("GeminiPanel", panel)] {
+      let png = try #require(
+        NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]))
+      try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("\(name).png"))
+    }
+  }
 }
 
 @MainActor @Test func accountsAreDistinctAndUnassignedHistoryIsNotDoubleCounted() throws {
@@ -97,11 +110,40 @@ import Testing
     ]}
     """
   store.state = try QuotaState.read(Data(json.utf8))
-  #expect(store.providers.count == 3)
-  #expect(store.menuProviders.map { $0.accountLabel([:]) } == ["AAAA", "BBBB"])
+  #expect(store.state?.providers.count == 3)
+  #expect(store.providers.map(\.accountKey) == [key, other])
+  #expect(store.providers.map { $0.accountLabel([:]) } == ["AAAA", "BBBB"])
   let labels = ["codex/" + key: "개인", "codex/" + other: "업무"]
-  #expect(store.menuProviders.map { $0.accountLabel(labels) } == ["개인", "업무"])
+  #expect(store.providers.map { $0.accountLabel(labels) } == ["개인", "업무"])
   #expect(throws: (any Error).self) {
     try QuotaState.read(Data(json.replacing(other, with: key).utf8))
+  }
+}
+
+@MainActor @Test func hiddenCodexHistoryDoesNotHideCaptureFailure() throws {
+  let store = Store()
+  let key = String(repeating: "a", count: 64)
+  let json = """
+    {"schemaVersion":2,"generatedAt":"2026-12-13T08:00:00Z","providers":[
+      {"provider":"codex","observedAt":"2026-12-13T08:00:00Z","windows":[],
+       "capture":{"status":"complete"}}],"otherAccounts":[
+      {"provider":"codex","accountKey":"\(key)","observedAt":"2026-12-13T07:30:00Z","windows":[]}
+    ]}
+    """
+  let state = try QuotaState.read(Data(json.utf8))
+  store.now = state.generatedAt
+  store.state = state
+  store.message = nil
+  let healthy = try #require(ImageRenderer(content: Panel(store: store)).cgImage)
+
+  store.state = try QuotaState.read(Data(json.replacing("complete", with: "failed").utf8))
+  #expect(store.providers.map(\.accountKey) == [key])
+  #expect(store.hiddenCaptureFailures.map(\.provider) == ["codex"])
+  let failed = try #require(ImageRenderer(content: Panel(store: store)).cgImage)
+  #expect(failed.height > healthy.height)
+  if let directory = ProcessInfo.processInfo.environment["QUOTA_PREVIEW"] {
+    let png = try #require(
+      NSBitmapImageRep(cgImage: failed).representation(using: .png, properties: [:]))
+    try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("CodexFailurePanel.png"))
   }
 }
