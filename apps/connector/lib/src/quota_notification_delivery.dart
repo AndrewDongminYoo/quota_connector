@@ -1,60 +1,61 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
-/// Hands one notification to the desktop.
-///
-/// Delivery is a separate interface because the command has to be testable
-/// without putting a banner on the operator's screen.
+/// Hands notifications to the desktop without exposing their text to the CLI.
 abstract interface class QuotaNotificationDelivery {
-  /// Returns true when the notification was handed off successfully.
+  /// Whether the app can accept a new notification.
+  Future<bool> isAvailable();
+
+  /// Returns true when the system accepts a notification request.
   Future<bool> deliver({required String title, required String body});
 }
 
-/// Delivers through `osascript`, which every macOS install already has at a
-/// fixed path inside the restricted `PATH` a LaunchAgent receives.
-///
-/// The notification is attributed to Script Editor rather than to this
-/// connector, because `osascript` carries no bundle identifier of its own.
-/// Silencing Script Editor notifications therefore silences this connector.
-final class OsascriptNotificationDelivery implements QuotaNotificationDelivery {
-  const OsascriptNotificationDelivery({
+/// Uses the QuotaBar bundle's identity to deliver native macOS notifications.
+final class QuotaBarNotificationDelivery implements QuotaNotificationDelivery {
+  const QuotaBarNotificationDelivery({
     this.timeout = const Duration(seconds: 5),
   });
 
   final Duration timeout;
 
   @override
-  Future<bool> deliver({required String title, required String body}) async {
+  Future<bool> isAvailable() => _run('--notification-status');
+
+  @override
+  Future<bool> deliver({required String title, required String body}) => _run(
+    '--deliver-notification',
+    jsonEncode({'title': title, 'body': body}),
+  );
+
+  Future<bool> _run(String command, [String? payload]) async {
+    final app =
+        Platform.environment['QUOTA_BAR_APP'] ?? '/Applications/QuotaBar.app';
+    if (app.isEmpty || File(app).absolute.path != app) {
+      return false;
+    }
+
     final Process process;
     try {
-      process = await Process.start('/usr/bin/osascript', [
-        '-e',
-        'display notification ${_literal(body)} '
-            'with title ${_literal(title)}',
-      ]);
-    } on Object {
+      process = await Process.start('$app/Contents/MacOS/QuotaBar', [command]);
+    } on ProcessException {
       return false;
     }
 
     unawaited(process.stdout.drain<void>().catchError((_) {}));
     unawaited(process.stderr.drain<void>().catchError((_) {}));
 
-    try {
+    Future<int> send() async {
+      if (payload != null) process.stdin.add(utf8.encode(payload));
       await process.stdin.close();
-      return await process.exitCode.timeout(timeout) == 0;
-    } on TimeoutException {
-      // A scheduled job runs every five minutes, so a child that hangs would
-      // stack rather than fail.
-      process.kill(ProcessSignal.sigkill);
-      return false;
+      return process.exitCode;
+    }
+
+    try {
+      return await send().timeout(timeout) == 0;
     } on Object {
+      process.kill(ProcessSignal.sigkill);
       return false;
     }
   }
-}
-
-/// Quotes a value for an AppleScript string literal.
-String _literal(String value) {
-  final escaped = value.replaceAll(r'\', r'\\').replaceAll('"', r'\"');
-  return '"$escaped"';
 }

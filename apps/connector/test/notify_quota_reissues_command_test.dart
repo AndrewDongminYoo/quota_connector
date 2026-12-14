@@ -88,6 +88,47 @@ void main() {
   });
 
   test(
+    'leaves a re-issue pending while native notifications are unavailable',
+    () async {
+      final database = sqlite3.open(databasePath);
+      _createClaudeSchema(database);
+      _insertClaudeReissue(database);
+      final delivery = _RecordingDelivery()..available = false;
+
+      final baseline = await _run(delivery, databasePath);
+      expect(baseline.payload['backfilled'], true);
+      expect(delivery.availabilityChecks, 0);
+      _insertClaudeReissue(
+        database,
+        beforeObservedAt: '2026-08-31T10:35:00Z',
+        afterObservedAt: '2026-08-31T10:40:00Z',
+        beforeResetsAt: '2026-08-31T10:45:00Z',
+        afterResetsAt: '2026-08-31T15:45:00Z',
+      );
+      database.close();
+
+      final unavailable = await _run(delivery, databasePath);
+      expect(unavailable.payload, {
+        'accepted': false,
+        'error': 'notification_unavailable',
+      });
+      expect(delivery.messages, isEmpty);
+      expect(delivery.availabilityChecks, 1);
+      final preview = await _run(delivery, databasePath, dryRun: true);
+      expect(preview.payload['pendingTransitions'], 1);
+      expect(delivery.availabilityChecks, 1);
+
+      delivery.available = true;
+      final sent = await _run(delivery, databasePath);
+      expect(sent.payload['delivered'], 1);
+      final repeat = await _run(delivery, databasePath);
+      expect(repeat.payload['recorded'], 0);
+      expect(delivery.availabilityChecks, 2);
+      expect(delivery.messages, hasLength(1));
+    },
+  );
+
+  test(
     'detects fresh Antigravity exhaustion and recovery per window',
     () async {
       final database = _openAntigravityFixture(databasePath);
@@ -634,6 +675,14 @@ final class _RecordingDelivery implements QuotaNotificationDelivery {
 
   final bool failFirst;
   final List<({String title, String body})> messages = [];
+  var available = true;
+  var availabilityChecks = 0;
+
+  @override
+  Future<bool> isAvailable() async {
+    availabilityChecks++;
+    return available;
+  }
 
   @override
   Future<bool> deliver({required String title, required String body}) async {
