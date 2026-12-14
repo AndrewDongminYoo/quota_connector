@@ -29,7 +29,7 @@ const _notificationsTable = 'quota_reissue_notifications';
 /// five minutes announces each re-issue once rather than on every tick.
 final class NotifyQuotaReissuesCommand {
   const NotifyQuotaReissuesCommand({
-    this.delivery = const OsascriptNotificationDelivery(),
+    this.delivery = const QuotaBarNotificationDelivery(),
     DateTime Function()? clock,
   }) : _clock = clock ?? _utcNow;
 
@@ -100,6 +100,14 @@ final class NotifyQuotaReissuesCommand {
         );
       }
 
+      if (reissues.any(
+            (event) =>
+                !_hasClaim(database, _claimKey(event), hasAccounts: true),
+          ) &&
+          !await delivery.isAvailable()) {
+        return const NotifyQuotaReissuesCommandResult.notificationUnavailable();
+      }
+
       var recorded = 0;
       var delivered = 0;
       var failed = 0;
@@ -141,10 +149,7 @@ NotifyQuotaReissuesCommandResult _preview(
   try {
     database.execute('PRAGMA busy_timeout = 100');
     database.execute('BEGIN');
-    final keys = {
-      for (final event in reissues)
-        (event.provider, event.windowKey, event.observedAtMs, event.accountKey),
-    };
+    final keys = reissues.map(_claimKey).toSet();
     if (!tableExists(database, _notificationsTable)) {
       return NotifyQuotaReissuesCommandResult.preview(
         pending: 0,
@@ -152,22 +157,9 @@ NotifyQuotaReissuesCommandResult _preview(
       );
     }
     final hasAccounts = hasAccountKey(database, _notificationsTable);
-    final pending = keys.where((key) {
-      final claimed = database.select(
-        '''
-          SELECT 1 FROM $_notificationsTable
-          WHERE provider = ? AND window_key = ? AND observed_at_ms = ?
-          ${hasAccounts ? 'AND account_key IN (?, ?)' : ''}
-        ''',
-        [
-          key.$1,
-          key.$2,
-          key.$3,
-          if (hasAccounts) ...[key.$4, _legacyAccount],
-        ],
-      );
-      return claimed.isEmpty;
-    }).length;
+    final pending = keys
+        .where((key) => !_hasClaim(database, key, hasAccounts: hasAccounts))
+        .length;
     return NotifyQuotaReissuesCommandResult.preview(
       pending: pending,
       suppressed: 0,
@@ -175,6 +167,35 @@ NotifyQuotaReissuesCommandResult _preview(
   } finally {
     database.close();
   }
+}
+
+(String, String, int, String) _claimKey(_Reissue reissue) => (
+  reissue.provider,
+  reissue.windowKey,
+  reissue.observedAtMs,
+  reissue.accountKey,
+);
+
+bool _hasClaim(
+  Database database,
+  (String, String, int, String) key, {
+  required bool hasAccounts,
+}) {
+  return database
+      .select(
+        '''
+      SELECT 1 FROM $_notificationsTable
+      WHERE provider = ? AND window_key = ? AND observed_at_ms = ?
+      ${hasAccounts ? 'AND account_key IN (?, ?)' : ''}
+    ''',
+        [
+          key.$1,
+          key.$2,
+          key.$3,
+          if (hasAccounts) ...[key.$4, _legacyAccount],
+        ],
+      )
+      .isNotEmpty;
 }
 
 /// Migrates existing claims, or records historical events on the first run.
@@ -408,6 +429,9 @@ final class NotifyQuotaReissuesCommandResult {
 
   const NotifyQuotaReissuesCommandResult.notificationFailure()
     : this._(1, const {'accepted': false, 'error': 'notification_failed'});
+
+  const NotifyQuotaReissuesCommandResult.notificationUnavailable()
+    : this._(1, const {'accepted': false, 'error': 'notification_unavailable'});
 
   final int exitCode;
   final Map<String, Object?> payload;

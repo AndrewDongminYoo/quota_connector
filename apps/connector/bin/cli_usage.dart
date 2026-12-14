@@ -78,8 +78,8 @@ enum ConnectorCommand {
   notifyQuotaReissues(
     'notify-quota-reissues',
     'Announce or preview newly detected quota window re-issues.',
-    'Requires a readable quota database. Sending notifications uses macOS. '
-        'Does not read stdin.',
+    'Requires a readable quota database. Sends macOS notifications through '
+        'QuotaBar. Set QUOTA_BAR_APP for a custom app location. Does not read stdin.',
     requiredFlags: [CliFlag.json],
     optionalFlags: [CliFlag.database, CliFlag.dryRun],
     example:

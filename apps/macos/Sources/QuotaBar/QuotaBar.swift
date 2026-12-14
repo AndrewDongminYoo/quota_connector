@@ -1,5 +1,6 @@
 import SwiftUI
 import UniformTypeIdentifiers
+import UserNotifications
 
 @MainActor
 final class Store: ObservableObject {
@@ -83,11 +84,24 @@ final class Store: ObservableObject {
 }
 
 @main
+enum QuotaBarEntry {
+  @MainActor static func main() async {
+    if let argument = CommandLine.arguments.dropFirst().first,
+      let command = QuotaNotificationCommand(rawValue: argument)
+    {
+      exit(await command.run())
+    }
+    QuotaBar.main()
+  }
+}
+
 struct QuotaBar: App {
+  private static let notificationPresenter = QuotaNotificationPresenter()
   @StateObject private var store = Store()
 
   init() {
     NSApplication.shared.setActivationPolicy(.accessory)
+    UNUserNotificationCenter.current().delegate = Self.notificationPresenter
   }
 
   var body: some Scene {
@@ -170,6 +184,7 @@ extension Provider {
 
 struct Panel: View {
   @ObservedObject var store: Store
+  @State private var notificationTestFailed = false
 
   var body: some View {
     VStack(alignment: .leading, spacing: 14) {
@@ -199,6 +214,8 @@ struct Panel: View {
       HStack {
         Button("파일 선택…", action: store.choose)
         Spacer()
+        Button("리셋 알림 테스트") { Task { await testNotification() } }
+        Spacer()
         Button("종료") { NSApp.terminate(nil) }
       }
       .buttonStyle(.plain)
@@ -211,6 +228,26 @@ struct Panel: View {
     .fixedSize(horizontal: false, vertical: true)
     .background(Color(white: 0.36))
     .preferredColorScheme(.dark)
+    .alert("알림을 보낼 수 없습니다", isPresented: $notificationTestFailed) {
+      Button("확인", role: .cancel) {}
+    } message: {
+      Text("시스템 설정 › 알림에서 QuotaBar의 알림을 허용하세요.")
+    }
+  }
+
+  private func testNotification() async {
+    let center = UNUserNotificationCenter.current()
+    do {
+      guard try await center.requestAuthorization(options: [.alert]) else {
+        notificationTestFailed = true
+        return
+      }
+      try await QuotaNotification(
+        title: "쿼타 리셋 알림 테스트", body: "QuotaBar의 macOS 알림이 켜져 있습니다."
+      ).enqueue(in: center)
+    } catch {
+      notificationTestFailed = true
+    }
   }
 }
 

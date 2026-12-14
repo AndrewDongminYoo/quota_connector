@@ -195,10 +195,16 @@ A missing bucket or reset timestamp change alone never triggers an alert.
 
 ## Notify on a quota re-issue
 
-The notifier turns the re-issues above into desktop notifications, announcing each one once rather than on every tick of a schedule:
+The notifier turns the re-issues above into native macOS notifications from QuotaBar.
+Open the built QuotaBar app, select **리셋 알림 테스트** in its panel, and allow notifications when macOS asks.
+Manage the permission in System Settings under Notifications → QuotaBar.
+
+The notifier uses `/Applications/QuotaBar.app` by default.
+Set `QUOTA_BAR_APP` to the absolute path of the built app bundle for any other location:
 
 ```sh
-quota_connector notify-quota-reissues --json --database /absolute/path/to/quota.sqlite3
+QUOTA_BAR_APP=/absolute/path/to/QuotaBar.app quota_connector notify-quota-reissues \
+  --json --database /absolute/path/to/quota.sqlite3
 ```
 
 It answers with what it did, for example `{"accepted":true,"backfilled":false,"recorded":1,"delivered":1,"failed":0}`.
@@ -207,11 +213,15 @@ The first run against a database that already holds history records every existi
 `backfilled` is true for exactly that run.
 
 A re-issue is announced at most once.
+If a new re-issue is pending and the app or permission is unavailable, the command reports `notification_unavailable` and leaves the event pending.
 The row is written before delivery is attempted and stays there when delivery fails, because a notifier that retries a failed delivery every five minutes is worse than one that misses an event.
-`delivered` in `quota_reissue_notifications` records which of the two happened.
+`delivered` in `quota_reissue_notifications` records whether macOS accepted the notification request.
+Focus and notification settings control how macOS presents an accepted request.
 
 Scheduling is a manual step, like the status-line activation above.
-A LaunchAgent under `$HOME/Library/LaunchAgents/`, matching the Codex capture cadence:
+A LaunchAgent under `$HOME/Library/LaunchAgents/` can match the Codex capture cadence.
+Set `QUOTA_BAR_APP` in its `EnvironmentVariables` dictionary if you use a custom app location.
+The LaunchAgent runs the app bundle's notification command, so the menu bar can be closed:
 
 ```xml
 <key>ProgramArguments</key>
@@ -225,12 +235,6 @@ A LaunchAgent under `$HOME/Library/LaunchAgents/`, matching the Codex capture ca
 <key>StartInterval</key>
 <integer>300</integer>
 ```
-
-Three limits of the delivery path are worth knowing before relying on it:
-
-- The notification is attributed to Script Editor, because `osascript` carries no bundle identifier of its own. Turning off Script Editor notifications silences this connector along with every other script on the machine.
-- An active Focus mode suppresses the banner, and the notifier cannot detect that.
-- The `presented` column of the macOS notification database does not report whether a banner appeared, so nothing here proves a notification reached your eyes.
 
 ## Export state for a client
 
