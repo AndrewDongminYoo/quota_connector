@@ -145,7 +145,10 @@ Each provider entry gains a `service` field:
 {
   "provider": "codex",
   "observedAt": "2026-09-03T14:48:00.000Z",
-  "capture": { "status": "failed", "error": "app_server_rate_limits_read_failed" },
+  "capture": {
+    "status": "failed",
+    "error": "app_server_rate_limits_read_failed"
+  },
   "service": {
     "observedAt": "2026-09-03T14:50:00.000Z",
     "poll": { "status": "complete", "error": null },

@@ -53,7 +53,12 @@ temporaryCaptureRemoved=true
 The command returned this privacy-minimal acknowledgement:
 
 ```json
-{ "accepted": true, "provider": "codex", "persistedRows": 4, "sourceVersion": "0.150.0" }
+{
+  "accepted": true,
+  "provider": "codex",
+  "persistedRows": 4,
+  "sourceVersion": "0.150.0"
+}
 ```
 
 The normalized SQLite inspection returned these aggregate checks:
