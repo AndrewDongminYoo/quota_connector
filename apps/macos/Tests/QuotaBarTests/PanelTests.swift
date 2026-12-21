@@ -140,6 +140,73 @@ import Testing
   }
 }
 
+@MainActor @Test func manyAccountsScrollInsideABoundedPanel() throws {
+  let accounts = (0..<8).map { index in
+    """
+    {"provider":"codex","accountKey":"\(String(repeating: String(index), count: 64))",
+     "observedAt":"2026-12-13T08:00:00Z","capture":{"status":"complete"},"windows":[
+      {"key":"codex:secondary","windowDurationMins":10080,"usedPercent":29,"boundary":"unknown"}]}
+    """
+  }
+  let json = """
+    {"schemaVersion":2,"generatedAt":"2026-12-13T08:00:00Z","providers":[
+      {"provider":"codex","observedAt":"2026-12-13T07:00:00Z","windows":[]}],
+     "otherAccounts":[\(accounts.joined(separator: ","))]}
+    """
+  let store = Store()
+  let state = try QuotaState.read(Data(json.utf8))
+  store.now = state.generatedAt
+  store.state = state
+  store.message = nil
+  try #require(store.providers.count == 8)
+
+  let host = hostedPanel(store)
+  let scrollViews = host.descendants(of: NSScrollView.self)
+  let scrollView = try #require(scrollViews.first)
+  #expect(scrollViews.count == 1)
+  #expect(abs(scrollView.frame.height - 320) < 1)
+  #expect((scrollView.documentView?.frame.height ?? 0) > scrollView.frame.height)
+  #expect(host.bounds.height < 480)
+  if let directory = ProcessInfo.processInfo.environment["QUOTA_PREVIEW"] {
+    let bitmap = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+    host.cacheDisplay(in: host.bounds, to: bitmap)
+    let png = try #require(bitmap.representation(using: .png, properties: [:]))
+    try png.write(to: URL(fileURLWithPath: directory).appendingPathComponent("ManyAccountsPanel.png"))
+  }
+}
+
+@MainActor @Test func fewAccountsDoNotScroll() throws {
+  let store = Store()
+  let state = try QuotaState.read(Data(sample.utf8))
+  store.now = state.generatedAt
+  store.state = state
+  store.message = nil
+  let host = hostedPanel(store)
+  #expect(host.descendants(of: NSScrollView.self).isEmpty)
+}
+
+@MainActor private func hostedPanel(_ store: Store) -> NSView {
+  let host = NSHostingView(rootView: Panel(store: store))
+  let window = NSWindow(
+    contentRect: NSRect(origin: .zero, size: host.fittingSize),
+    styleMask: .borderless,
+    backing: .buffered,
+    defer: false)
+  window.contentView = host
+  host.layoutSubtreeIfNeeded()
+  window.displayIfNeeded()
+  return host
+}
+
+extension NSView {
+  fileprivate func descendants<T: NSView>(of type: T.Type) -> [T] {
+    subviews.flatMap { view -> [T] in
+      if let match = view as? T { return [match] }
+      return view.descendants(of: type)
+    }
+  }
+}
+
 @MainActor @Test func accountsAreDistinctAndUnassignedHistoryIsNotDoubleCounted() throws {
   let store = Store()
   let key = String(repeating: "a", count: 64)

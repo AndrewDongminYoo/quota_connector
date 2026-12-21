@@ -182,6 +182,25 @@ extension Provider {
   var percent: String { weeklyRemaining.map { "\(Int($0.rounded()))%" } ?? "—" }
 }
 
+// Reports the same height for every proposal and proposes that height to its content, so a
+// ViewThatFits inside it can choose a ScrollView. A maxHeight frame would let MenuBarExtra size
+// its window to the maximum and leave empty bands around shorter content.
+struct CappedHeight: Layout {
+  let maxHeight: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    guard let content = subviews.first else { return .zero }
+    let ideal = content.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+    return CGSize(width: proposal.width ?? ideal.width, height: min(ideal.height, maxHeight))
+  }
+
+  func placeSubviews(
+    in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+  ) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+  }
+}
+
 struct Panel: View {
   @ObservedObject var store: Store
   @State private var notificationTestFailed = false
@@ -206,9 +225,11 @@ struct Panel: View {
           ProviderRow(provider: provider, store: store)
         }
       }
-      ViewThatFits(in: .vertical) {
-        rows.fixedSize(horizontal: false, vertical: true)
-        ScrollView { rows }.frame(height: 320)
+      CappedHeight(maxHeight: 320) {
+        ViewThatFits(in: .vertical) {
+          rows.fixedSize(horizontal: false, vertical: true)
+          ScrollView { rows }
+        }
       }
       Divider().overlay(.white.opacity(0.2))
       HStack {
@@ -224,7 +245,6 @@ struct Panel: View {
     .foregroundStyle(.white)
     .padding(18)
     .frame(width: 380)
-    .frame(maxHeight: 480, alignment: .top)
     .fixedSize(horizontal: false, vertical: true)
     .background(Color(white: 0.36))
     .preferredColorScheme(.dark)
