@@ -75,27 +75,32 @@ final class SqliteQuotaSnapshotStore {
 
   /// The login metadata and the quota come from different sources, so a login
   /// switch can pair one account with the quota of another.
-  /// The weekly reset is fixed per account, which exposes such a pair.
+  /// The weekly reset recurs at the same time every seven days per account,
+  /// which exposes such a pair even after the stored resets have passed.
   /// The most frequent reset represents an account, so a few mismatched rows
   /// stored earlier cannot redefine it.
   bool _hasResetOfAnotherAccount(
     ClaudeStatuslineSnapshot snapshot,
     String? account,
   ) {
-    final reset = _milliseconds(snapshot.sevenDay?.resetsAt);
-    if (account == null || reset == null) return false;
+    final resetsAt = _milliseconds(snapshot.sevenDay?.resetsAt);
+    if (account == null || resetsAt == null) return false;
+    final week = const Duration(days: 7).inMilliseconds;
+    final reset = resetsAt % week;
+    final since = snapshot.observedAt.subtract(const Duration(days: 28));
 
     final rows = _database.select(
       '''
-      SELECT account_key, seven_day_resets_at_ms AS reset
+      SELECT account_key, seven_day_resets_at_ms % ? AS reset
       FROM quota_snapshots
       WHERE provider = 'claude'
         AND account_key IS NOT NULL
-        AND seven_day_resets_at_ms > ?
-      GROUP BY account_key, seven_day_resets_at_ms
+        AND seven_day_resets_at_ms IS NOT NULL
+        AND observed_at_ms >= ?
+      GROUP BY account_key, reset
       ORDER BY COUNT(*) DESC, MAX(observed_at_ms) DESC
       ''',
-      [snapshot.observedAt.millisecondsSinceEpoch],
+      [week, since.millisecondsSinceEpoch],
     );
     final resets = <String, int>{};
     for (final row in rows) {

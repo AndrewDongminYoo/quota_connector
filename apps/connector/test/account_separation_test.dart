@@ -363,6 +363,71 @@ void main() {
     },
   );
 
+  test(
+    'rejects quota of another login after the weekly reset passed',
+    () async {
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      final path = '${dir.path}/test.sqlite';
+      final now = DateTime.utc(2026, 12, 13);
+      final firstReset = now.add(const Duration(hours: 1));
+      final secondReset = now.add(const Duration(hours: 8));
+      Future<bool> stored(
+        int minute,
+        String session,
+        String login,
+        DateTime reset,
+      ) async {
+        final result = await const IngestClaudeStatuslineCommand().run(
+          arguments: [
+            '--database',
+            path,
+            '--observed-at',
+            now.add(Duration(minutes: minute)).toIso8601String(),
+          ],
+          standardInput: jsonEncode({
+            'session_id': session,
+            'account_uuid': login,
+            'organization_uuid': 'org',
+            'rate_limits': {
+              'seven_day': {
+                'used_percentage': 50,
+                'resets_at': reset.millisecondsSinceEpoch ~/ 1000,
+              },
+            },
+          }),
+        );
+        expect(result.exitCode, 0);
+        return result.payload['skipped'] != true;
+      }
+
+      expect(await stored(0, 's1', 'first', firstReset), isTrue);
+      expect(await stored(0, 's2', 'second', secondReset), isTrue);
+
+      // The first account has no unexpired reset at this point.
+      expect(await stored(90, 's3', 'first', secondReset), isFalse);
+      expect(
+        await stored(
+          95,
+          's1',
+          'first',
+          firstReset.add(const Duration(days: 7)),
+        ),
+        isTrue,
+      );
+      // Both accounts moved to their next weekly window.
+      expect(
+        await stored(
+          600,
+          's4',
+          'first',
+          secondReset.add(const Duration(days: 7)),
+        ),
+        isFalse,
+      );
+    },
+  );
+
   test('uses legacy Claude history before assigning a session', () async {
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));
