@@ -53,7 +53,9 @@ final class SqliteQuotaSnapshotStore {
   }) {
     _database.execute('BEGIN IMMEDIATE');
     try {
-      final matches = _sessionMatchesAccount(snapshot.sessionKey, account);
+      final matches =
+          !_hasResetOfAnotherAccount(snapshot, account) &&
+          _sessionMatchesAccount(snapshot.sessionKey, account);
       final latest = matches ? latestObservedAt(account: account) : null;
       final eligible =
           matches &&
@@ -69,6 +71,41 @@ final class SqliteQuotaSnapshotStore {
       _database.execute('ROLLBACK');
       rethrow;
     }
+  }
+
+  /// The login metadata and the quota come from different sources, so a login
+  /// switch can pair one account with the quota of another.
+  /// The weekly reset is fixed per account, which exposes such a pair.
+  /// The most frequent reset represents an account, so a few mismatched rows
+  /// stored earlier cannot redefine it.
+  bool _hasResetOfAnotherAccount(
+    ClaudeStatuslineSnapshot snapshot,
+    String? account,
+  ) {
+    final reset = _milliseconds(snapshot.sevenDay?.resetsAt);
+    if (account == null || reset == null) return false;
+
+    final rows = _database.select(
+      '''
+      SELECT account_key, seven_day_resets_at_ms AS reset
+      FROM quota_snapshots
+      WHERE provider = 'claude'
+        AND account_key IS NOT NULL
+        AND seven_day_resets_at_ms > ?
+      GROUP BY account_key, seven_day_resets_at_ms
+      ORDER BY COUNT(*) DESC, MAX(observed_at_ms) DESC
+      ''',
+      [snapshot.observedAt.millisecondsSinceEpoch],
+    );
+    final resets = <String, int>{};
+    for (final row in rows) {
+      resets.putIfAbsent(
+        row['account_key'] as String,
+        () => row['reset'] as int,
+      );
+    }
+    final own = resets.remove(account);
+    return own != null && own != reset && resets.containsValue(reset);
   }
 
   bool _sessionMatchesAccount(String sessionKey, String? account) {

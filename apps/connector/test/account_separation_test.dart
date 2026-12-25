@@ -291,6 +291,78 @@ void main() {
     );
   });
 
+  test(
+    'rejects quota that carries the weekly reset of another login',
+    () async {
+      final dir = await Directory.systemTemp.createTemp();
+      addTearDown(() => dir.delete(recursive: true));
+      final path = '${dir.path}/test.sqlite';
+      final now = DateTime.utc(2026, 12, 13);
+      final resets = {
+        'first': now.add(const Duration(days: 3)),
+        'second': now.add(const Duration(days: 4)),
+      };
+      Future<bool> stored(
+        int minute,
+        String session, {
+        required String login,
+        required String quotaOf,
+        required int used,
+      }) async {
+        final result = await const IngestClaudeStatuslineCommand().run(
+          arguments: [
+            '--database',
+            path,
+            '--observed-at',
+            now.add(Duration(minutes: minute)).toIso8601String(),
+          ],
+          standardInput: jsonEncode({
+            'session_id': session,
+            'account_uuid': login,
+            'organization_uuid': 'org',
+            'rate_limits': {
+              'seven_day': {
+                'used_percentage': used,
+                'resets_at': resets[quotaOf]!.millisecondsSinceEpoch ~/ 1000,
+              },
+            },
+          }),
+        );
+        expect(result.exitCode, 0);
+        return result.payload['skipped'] != true;
+      }
+
+      // The login metadata can be wrong before either reset is known.
+      expect(
+        await stored(0, 's0', login: 'first', quotaOf: 'second', used: 50),
+        isTrue,
+      );
+      // That row must not block the real readings of either account.
+      expect(
+        await stored(5, 's1', login: 'second', quotaOf: 'second', used: 51),
+        isTrue,
+      );
+      expect(
+        await stored(10, 's2', login: 'first', quotaOf: 'first', used: 90),
+        isTrue,
+      );
+      expect(
+        await stored(15, 's2', login: 'first', quotaOf: 'first', used: 91),
+        isTrue,
+      );
+
+      expect(
+        await stored(20, 's3', login: 'first', quotaOf: 'second', used: 52),
+        isFalse,
+      );
+      // The rejected event must not bind its session to the wrong login.
+      expect(
+        await stored(21, 's3', login: 'second', quotaOf: 'second', used: 53),
+        isTrue,
+      );
+    },
+  );
+
   test('uses legacy Claude history before assigning a session', () async {
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));

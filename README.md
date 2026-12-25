@@ -57,6 +57,8 @@ An event without a 5-hour or 7-day window, such as one from an API key session, 
 The Claude status-line passthrough reads the current account and organization UUIDs from the local Claude configuration and forwards them with the normalized quota input over the local pipe.
 It forwards the original JSON to the existing renderer byte-for-byte.
 The connector skips observations when an existing session conflicts with the current login.
+It also skips an observation whose 7-day reset time belongs to another known account, because the login metadata and the quota can disagree while logins are switched.
+This check cannot separate accounts that share the same 7-day reset time.
 Codex pairs the user ID (or email if unavailable) with the account ID from the quota snapshot or the workspace routing ID from `account/read`.
 The collector requests experimental workspace routing metadata and leaves the observation unassigned if the IDs disagree or the identity is incomplete.
 Only the installation-keyed HMAC of the provider and identity is stored as `account_key`.
