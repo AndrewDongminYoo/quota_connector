@@ -116,6 +116,63 @@ void main() {
     );
     expect(const SqliteQuotaResetReader().read(path)['codex'], isEmpty);
   });
+  test('ranks a Codex account by a complete capture without windows', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}/test.sqlite';
+    final now = DateTime.utc(2026, 12, 13);
+    final store = SqliteAccountQuotaWindowStore.open(path);
+    final a = store.identify('user', 'first');
+    final b = store.identify('user', 'second');
+    final c = store.identify('user', 'third');
+    try {
+      for (final (minute, key, hasWindow) in [
+        (0, a, true),
+        (5, b, true),
+        (6, c, false),
+        (10, a, false),
+      ]) {
+        final bucket = {
+          'limitId': 'codex',
+          if (hasWindow)
+            'primary': {
+              'usedPercent': 20,
+              'windowDurationMins': 10080,
+              'resetsAt': 1800000000,
+            },
+        };
+        store.saveSnapshot(
+          CodexRateLimitsSnapshot.parse(
+            {
+              'rateLimits': bucket,
+              'rateLimitsByLimitId': {'codex': bucket},
+            },
+            observedAt: now.add(Duration(minutes: minute)),
+            sourceVersion: 'test',
+          ),
+          account: key,
+        );
+      }
+    } finally {
+      store.close();
+    }
+
+    final state = const SqliteClientStateReader().read(
+      path,
+      now: now.add(const Duration(minutes: 11)),
+    );
+    final entries = [
+      ...state['providers'] as List,
+      ...state['otherAccounts'] as List,
+    ].cast<Map<String, Object?>>();
+    expect(entries.map((entry) => entry['accountKey']), [a, c, b]);
+    expect(entries.map((entry) => (entry['windows'] as List).length), [
+      0,
+      0,
+      1,
+    ]);
+  });
+
   test(
     'switching organizations isolates sampling, resets and projections',
     () async {
