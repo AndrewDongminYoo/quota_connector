@@ -79,6 +79,8 @@ final class SqliteQuotaSnapshotStore {
   /// which exposes such a pair even after the stored resets have passed.
   /// The most frequent reset represents an account, so a few mismatched rows
   /// stored earlier cannot redefine it.
+  /// Another account owns a reset only after repeated observations; otherwise
+  /// one swapped pair of rows would make both accounts reject their own quota.
   bool _hasResetOfAnotherAccount(
     ClaudeStatuslineSnapshot snapshot,
     String? account,
@@ -91,26 +93,33 @@ final class SqliteQuotaSnapshotStore {
 
     final rows = _database.select(
       '''
-      SELECT account_key, seven_day_resets_at_ms % ? AS reset
+      SELECT account_key, seven_day_resets_at_ms % ? AS reset, COUNT(*) AS observations
       FROM quota_snapshots
       WHERE provider = 'claude'
         AND account_key IS NOT NULL
         AND seven_day_resets_at_ms IS NOT NULL
         AND observed_at_ms >= ?
       GROUP BY account_key, reset
-      ORDER BY COUNT(*) DESC, MAX(observed_at_ms) DESC
+      ORDER BY observations DESC, MAX(observed_at_ms) DESC
       ''',
       [week, since.millisecondsSinceEpoch],
     );
-    final resets = <String, int>{};
+    final resets = <String, ({int reset, int observations})>{};
     for (final row in rows) {
       resets.putIfAbsent(
         row['account_key'] as String,
-        () => row['reset'] as int,
+        () => (
+          reset: row['reset'] as int,
+          observations: row['observations'] as int,
+        ),
       );
     }
     final own = resets.remove(account);
-    return own != null && own != reset && resets.containsValue(reset);
+    return own != null &&
+        own.reset != reset &&
+        resets.values.any(
+          (other) => other.reset == reset && other.observations >= 3,
+        );
   }
 
   bool _sessionMatchesAccount(String sessionKey, String? account) {

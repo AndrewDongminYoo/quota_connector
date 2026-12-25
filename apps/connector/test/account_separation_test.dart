@@ -408,6 +408,19 @@ void main() {
         isTrue,
       );
 
+      for (final minute in [10, 15]) {
+        expect(
+          await stored(
+            minute,
+            's1',
+            login: 'second',
+            quotaOf: 'second',
+            used: 51,
+          ),
+          isTrue,
+        );
+      }
+
       expect(
         await stored(20, 's3', login: 'first', quotaOf: 'second', used: 52),
         isFalse,
@@ -420,70 +433,75 @@ void main() {
     },
   );
 
-  test(
-    'rejects quota of another login after the weekly reset passed',
-    () async {
+  group('weekly reset check', () {
+    late String path;
+    final now = DateTime.utc(2026, 12, 13);
+
+    setUp(() async {
       final dir = await Directory.systemTemp.createTemp();
       addTearDown(() => dir.delete(recursive: true));
-      final path = '${dir.path}/test.sqlite';
-      final now = DateTime.utc(2026, 12, 13);
+      path = '${dir.path}/test.sqlite';
+    });
+
+    Future<bool> stored(
+      int minute,
+      String session,
+      String login,
+      DateTime reset,
+    ) async {
+      final result = await const IngestClaudeStatuslineCommand().run(
+        arguments: [
+          '--database',
+          path,
+          '--observed-at',
+          now.add(Duration(minutes: minute)).toIso8601String(),
+        ],
+        standardInput: jsonEncode({
+          'session_id': session,
+          'account_uuid': login,
+          'organization_uuid': 'org',
+          'rate_limits': {
+            'seven_day': {
+              'used_percentage': 50,
+              'resets_at': reset.millisecondsSinceEpoch ~/ 1000,
+            },
+          },
+        }),
+      );
+      expect(result.exitCode, 0);
+      return result.payload['skipped'] != true;
+    }
+
+    test('holds after the weekly reset of the account passed', () async {
       final firstReset = now.add(const Duration(hours: 1));
       final secondReset = now.add(const Duration(hours: 8));
-      Future<bool> stored(
-        int minute,
-        String session,
-        String login,
-        DateTime reset,
-      ) async {
-        final result = await const IngestClaudeStatuslineCommand().run(
-          arguments: [
-            '--database',
-            path,
-            '--observed-at',
-            now.add(Duration(minutes: minute)).toIso8601String(),
-          ],
-          standardInput: jsonEncode({
-            'session_id': session,
-            'account_uuid': login,
-            'organization_uuid': 'org',
-            'rate_limits': {
-              'seven_day': {
-                'used_percentage': 50,
-                'resets_at': reset.millisecondsSinceEpoch ~/ 1000,
-              },
-            },
-          }),
-        );
-        expect(result.exitCode, 0);
-        return result.payload['skipped'] != true;
+      for (final minute in [0, 5, 10]) {
+        expect(await stored(minute, 's1', 'first', firstReset), isTrue);
+        expect(await stored(minute, 's2', 'second', secondReset), isTrue);
       }
-
-      expect(await stored(0, 's1', 'first', firstReset), isTrue);
-      expect(await stored(0, 's2', 'second', secondReset), isTrue);
 
       // The first account has no unexpired reset at this point.
       expect(await stored(90, 's3', 'first', secondReset), isFalse);
-      expect(
-        await stored(
-          95,
-          's1',
-          'first',
-          firstReset.add(const Duration(days: 7)),
-        ),
-        isTrue,
-      );
+      const week = Duration(days: 7);
+      expect(await stored(95, 's1', 'first', firstReset.add(week)), isTrue);
       // Both accounts moved to their next weekly window.
-      expect(
-        await stored(
-          600,
-          's4',
-          'first',
-          secondReset.add(const Duration(days: 7)),
-        ),
-        isFalse,
-      );
-    },
-  );
+      expect(await stored(600, 's4', 'first', secondReset.add(week)), isFalse);
+    });
+
+    test('recovers when two accounts first stored the swapped reset', () async {
+      final firstReset = now.add(const Duration(days: 3));
+      final secondReset = now.add(const Duration(days: 4));
+      expect(await stored(0, 'x1', 'first', secondReset), isTrue);
+      expect(await stored(0, 'x2', 'second', firstReset), isTrue);
+
+      for (final minute in [5, 10, 15]) {
+        expect(await stored(minute, 's1', 'first', firstReset), isTrue);
+        expect(await stored(minute, 's2', 'second', secondReset), isTrue);
+      }
+      expect(await stored(20, 's3', 'first', secondReset), isFalse);
+      expect(await stored(20, 's4', 'second', firstReset), isFalse);
+    });
+  });
 
   test('uses legacy Claude history before assigning a session', () async {
     final dir = await Directory.systemTemp.createTemp();
