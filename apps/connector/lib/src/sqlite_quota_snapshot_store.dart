@@ -115,6 +115,8 @@ final class SqliteQuotaSnapshotStore {
       );
     }
     final own = resets.remove(account);
+    // A new account passes, because it can share a reset time with a known one
+    // and rejecting it would keep its quota out permanently.
     return own != null &&
         own.reset != reset &&
         resets.values.any(
