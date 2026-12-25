@@ -241,6 +241,56 @@ void main() {
     }
   });
 
+  test('binds a session without storing an event that has no quota', () async {
+    final dir = await Directory.systemTemp.createTemp();
+    addTearDown(() => dir.delete(recursive: true));
+    final path = '${dir.path}/test.sqlite';
+    final now = DateTime.utc(2026, 12, 13);
+    Future<bool> stored(
+      int minute,
+      String session,
+      String user,
+      int? used,
+    ) async {
+      final result = await const IngestClaudeStatuslineCommand().run(
+        arguments: [
+          '--database',
+          path,
+          '--observed-at',
+          now.add(Duration(minutes: minute)).toIso8601String(),
+        ],
+        standardInput: jsonEncode({
+          'session_id': session,
+          'account_uuid': user,
+          'organization_uuid': 'org',
+          if (used != null)
+            'rate_limits': {
+              'seven_day': {'used_percentage': used},
+            },
+        }),
+      );
+      expect(result.exitCode, 0);
+      return result.payload['skipped'] != true;
+    }
+
+    expect(await stored(0, 'no-quota-session', 'first', null), isFalse);
+    // The event without quota must not consume the capture interval.
+    expect(await stored(1, 'quota-session', 'first', 40), isTrue);
+    // The event without quota still binds its session to the first login.
+    expect(await stored(10, 'no-quota-session', 'second', 90), isFalse);
+
+    final db = sqlite3.open(path);
+    addTearDown(db.close);
+    expect(
+      db
+          .select(
+            'SELECT seven_day_used_percentage AS used FROM quota_snapshots',
+          )
+          .map((row) => row['used']),
+      [40],
+    );
+  });
+
   test('uses legacy Claude history before assigning a session', () async {
     final dir = await Directory.systemTemp.createTemp();
     addTearDown(() => dir.delete(recursive: true));

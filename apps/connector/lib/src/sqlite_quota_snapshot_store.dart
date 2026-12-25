@@ -44,6 +44,8 @@ final class SqliteQuotaSnapshotStore {
   }
 
   /// Binds even throttled sessions so a later login cannot claim them.
+  /// An event without quota windows is bound but not stored, so it cannot
+  /// consume the capture interval.
   bool saveStatuslineObservation(
     ClaudeStatuslineSnapshot snapshot, {
     required String? account,
@@ -55,6 +57,7 @@ final class SqliteQuotaSnapshotStore {
       final latest = matches ? latestObservedAt(account: account) : null;
       final eligible =
           matches &&
+          (snapshot.fiveHour != null || snapshot.sevenDay != null) &&
           (latest == null ||
               snapshot.observedAt.difference(latest) >= captureInterval);
       if (eligible) {

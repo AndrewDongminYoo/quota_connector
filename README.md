@@ -52,6 +52,7 @@ A quota window carries `resets_at` as epoch seconds or as an ISO-8601 string.
 
 The status line renders far more often than quota state changes, so the connector keeps one Claude observation per account per five minutes and answers `"skipped": true` for the rest.
 That interval matches the Codex capture cadence, which gives both providers the same row density.
+An event without a 5-hour or 7-day window, such as one from an API key session, is also skipped and does not consume the interval.
 
 The Claude status-line passthrough reads the current account and organization UUIDs from the local Claude configuration and forwards them with the normalized quota input over the local pipe.
 It forwards the original JSON to the existing renderer byte-for-byte.
