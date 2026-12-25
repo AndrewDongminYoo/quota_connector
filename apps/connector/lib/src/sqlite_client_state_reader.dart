@@ -237,6 +237,8 @@ Iterable<Map<String, Object?>> _codexProvider(
     return const [];
   }
 
+  // A window that the latest capture omits no longer applies to the account.
+  series.removeWhere((_, samples) => samples.last.observedAtMs != observedAtMs);
   final keys = series.keys.toList()..sort();
   return [
     {

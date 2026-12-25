@@ -316,6 +316,31 @@ void main() {
     expect(File(outputPath).readAsBytesSync(), before);
   });
 
+  test('omits a Codex window that the latest capture no longer reports', () {
+    final database = sqlite3.open(databasePath);
+    _createCodexSchema(database);
+    for (final (minute, slot) in [
+      (-10, 'primary'),
+      (-10, 'secondary'),
+      (-5, 'primary'),
+    ]) {
+      _insertCodexWindow(
+        database,
+        observedAt: _minutesFromNow(minute),
+        slot: slot,
+        usedPercent: 30,
+        resetsAt: _hoursFromNow(48),
+      );
+    }
+    database.close();
+
+    _run(databasePath, outputPath);
+    final providers = _document(outputPath)['providers']! as List;
+    final windows = (providers.single as Map)['windows'] as List;
+
+    expect(windows.map((window) => (window as Map)['key']), ['codex:primary']);
+  });
+
   test('exports a database that holds one provider alone', () {
     final database = sqlite3.open(databasePath);
     _createCodexSchema(database);
@@ -680,16 +705,18 @@ void _insertCodexWindow(
   required DateTime observedAt,
   required double usedPercent,
   required DateTime resetsAt,
+  String slot = 'primary',
 }) {
   database.execute(
     '''
       INSERT INTO account_quota_window_snapshots (
         provider, observed_at_ms, bucket_key, window_slot,
         used_percent, window_duration_mins, resets_at_ms
-      ) VALUES ('codex', ?, 'codex', 'primary', ?, 300, ?)
+      ) VALUES ('codex', ?, 'codex', ?, ?, 300, ?)
     ''',
     [
       observedAt.millisecondsSinceEpoch,
+      slot,
       usedPercent,
       resetsAt.millisecondsSinceEpoch,
     ],
