@@ -38,6 +38,9 @@ final class SqliteClientStateReader {
     final database = sqlite3.open(databasePath, mode: OpenMode.readOnly);
     try {
       database.execute('PRAGMA busy_timeout = 100');
+      // One snapshot for every query: a capture stored between two of them
+      // would make current windows look omitted.
+      database.execute('BEGIN');
       final since = now.subtract(_lookback).millisecondsSinceEpoch;
       final entries = <Map<String, Object?>>[
         if (tableExists(database, 'antigravity_snapshots'))
@@ -46,11 +49,7 @@ final class SqliteClientStateReader {
           for (final account in _accounts(database, 'quota_snapshots', since))
             ..._claudeProvider(database, since, account),
         if (tableExists(database, 'account_quota_window_snapshots'))
-          for (final account in _accounts(
-            database,
-            'account_quota_window_snapshots',
-            since,
-          ))
+          for (final account in _codexAccounts(database, since))
             ..._codexProvider(database, since, account),
       ];
       final latest = <String, Map<String, Object?>>{};
@@ -138,6 +137,36 @@ Iterable<String?> _accounts(Database database, String table, int since) {
       .select(
         'SELECT account_key FROM $table WHERE observed_at_ms >= ? GROUP BY account_key ORDER BY MAX(observed_at_ms) DESC, account_key COLLATE BINARY DESC',
         [since],
+      )
+      .map((row) => row['account_key'] as String?);
+}
+
+/// Codex accounts by latest reading, where a complete capture without windows
+/// is a reading too.
+Iterable<String?> _codexAccounts(Database database, int since) {
+  const windows = 'account_quota_window_snapshots';
+  const attempts = 'account_quota_capture_attempts';
+  if (!tableExists(database, attempts)) {
+    return _accounts(database, windows, since);
+  }
+  return database
+      .select(
+        '''
+        SELECT account_key FROM (
+          SELECT ${accountColumn(database, windows)} AS account_key,
+            observed_at_ms
+          FROM $windows
+          WHERE provider = 'codex' AND observed_at_ms >= ?
+          UNION ALL
+          SELECT ${accountColumn(database, attempts)}, observed_at_ms
+          FROM $attempts
+          WHERE provider = 'codex' AND status = 'complete'
+            AND observed_at_ms >= ?
+        )
+        GROUP BY account_key
+        ORDER BY MAX(observed_at_ms) DESC, account_key COLLATE BINARY DESC
+      ''',
+        [since, since],
       )
       .map((row) => row['account_key'] as String?);
 }
@@ -233,10 +262,18 @@ Iterable<Map<String, Object?>> _codexProvider(
         : sample.observedAtMs;
   }
 
-  if (series.isEmpty) {
-    return const [];
+  // A complete capture lists every window that applies, so an older one no
+  // longer does. A degraded capture is partial and proves nothing.
+  final completeAtMs = tableExists(database, 'account_quota_capture_attempts')
+      ? _latestCompleteCapture(database, since, account)
+      : observedAtMs;
+  if (completeAtMs != null) {
+    series.removeWhere(
+      (_, samples) => samples.last.observedAtMs < completeAtMs,
+    );
+    if (completeAtMs > observedAtMs) observedAtMs = completeAtMs;
   }
-
+  if (observedAtMs == 0) return const [];
   final keys = series.keys.toList()..sort();
   return [
     {
@@ -251,6 +288,19 @@ Iterable<Map<String, Object?>> _codexProvider(
       ],
     },
   ];
+}
+
+int? _latestCompleteCapture(Database database, int since, String? account) {
+  final rows = database.select(
+    '''
+    SELECT MAX(observed_at_ms) AS latest
+    FROM account_quota_capture_attempts
+    WHERE provider = 'codex' AND status = 'complete' AND observed_at_ms >= ?
+      AND ${accountColumn(database, 'account_quota_capture_attempts')} IS ?
+  ''',
+    [since, account],
+  );
+  return rows.single['latest'] as int?;
 }
 
 typedef _Capture = ({int observedAtMs, String status, String? error});

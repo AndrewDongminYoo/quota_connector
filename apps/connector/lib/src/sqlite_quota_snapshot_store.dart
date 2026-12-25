@@ -44,6 +44,8 @@ final class SqliteQuotaSnapshotStore {
   }
 
   /// Binds even throttled sessions so a later login cannot claim them.
+  /// An event without quota windows is bound but not stored, so it cannot
+  /// consume the capture interval.
   bool saveStatuslineObservation(
     ClaudeStatuslineSnapshot snapshot, {
     required String? account,
@@ -51,10 +53,13 @@ final class SqliteQuotaSnapshotStore {
   }) {
     _database.execute('BEGIN IMMEDIATE');
     try {
-      final matches = _sessionMatchesAccount(snapshot.sessionKey, account);
+      final matches =
+          !_hasResetOfAnotherAccount(snapshot, account) &&
+          _sessionMatchesAccount(snapshot.sessionKey, account);
       final latest = matches ? latestObservedAt(account: account) : null;
       final eligible =
           matches &&
+          (snapshot.fiveHour != null || snapshot.sevenDay != null) &&
           (latest == null ||
               snapshot.observedAt.difference(latest) >= captureInterval);
       if (eligible) {
@@ -66,6 +71,57 @@ final class SqliteQuotaSnapshotStore {
       _database.execute('ROLLBACK');
       rethrow;
     }
+  }
+
+  /// The login metadata and the quota come from different sources, so a login
+  /// switch can pair one account with the quota of another.
+  /// The weekly reset recurs at the same time every seven days per account,
+  /// which exposes such a pair even after the stored resets have passed.
+  /// The most frequent reset represents an account, so a few mismatched rows
+  /// stored earlier cannot redefine it.
+  /// Another account owns a reset only after repeated observations; otherwise
+  /// one swapped pair of rows would make both accounts reject their own quota.
+  bool _hasResetOfAnotherAccount(
+    ClaudeStatuslineSnapshot snapshot,
+    String? account,
+  ) {
+    final resetsAt = _milliseconds(snapshot.sevenDay?.resetsAt);
+    if (account == null || resetsAt == null) return false;
+    final week = const Duration(days: 7).inMilliseconds;
+    final reset = resetsAt % week;
+    final since = snapshot.observedAt.subtract(const Duration(days: 28));
+
+    final rows = _database.select(
+      '''
+      SELECT account_key, seven_day_resets_at_ms % ? AS reset, COUNT(*) AS observations
+      FROM quota_snapshots
+      WHERE provider = 'claude'
+        AND account_key IS NOT NULL
+        AND seven_day_resets_at_ms IS NOT NULL
+        AND observed_at_ms >= ?
+      GROUP BY account_key, reset
+      ORDER BY observations DESC, MAX(observed_at_ms) DESC
+      ''',
+      [week, since.millisecondsSinceEpoch],
+    );
+    final resets = <String, ({int reset, int observations})>{};
+    for (final row in rows) {
+      resets.putIfAbsent(
+        row['account_key'] as String,
+        () => (
+          reset: row['reset'] as int,
+          observations: row['observations'] as int,
+        ),
+      );
+    }
+    final own = resets.remove(account);
+    // A new account passes, because it can share a reset time with a known one
+    // and rejecting it would keep its quota out permanently.
+    return own != null &&
+        own.reset != reset &&
+        resets.values.any(
+          (other) => other.reset == reset && other.observations >= 3,
+        );
   }
 
   bool _sessionMatchesAccount(String sessionKey, String? account) {
