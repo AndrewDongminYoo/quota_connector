@@ -237,8 +237,17 @@ Iterable<Map<String, Object?>> _codexProvider(
     return const [];
   }
 
-  // A window that the latest capture omits no longer applies to the account.
-  series.removeWhere((_, samples) => samples.last.observedAtMs != observedAtMs);
+  // A complete capture lists every window that applies, so an older one no
+  // longer does. A degraded capture is partial and proves nothing.
+  final completeAtMs = tableExists(database, 'account_quota_capture_attempts')
+      ? _latestCompleteCapture(database, account)
+      : observedAtMs;
+  if (completeAtMs != null) {
+    series.removeWhere(
+      (_, samples) => samples.last.observedAtMs < completeAtMs,
+    );
+    if (completeAtMs > observedAtMs) observedAtMs = completeAtMs;
+  }
   final keys = series.keys.toList()..sort();
   return [
     {
@@ -253,6 +262,19 @@ Iterable<Map<String, Object?>> _codexProvider(
       ],
     },
   ];
+}
+
+int? _latestCompleteCapture(Database database, String? account) {
+  final rows = database.select(
+    '''
+    SELECT MAX(observed_at_ms) AS latest
+    FROM account_quota_capture_attempts
+    WHERE provider = 'codex' AND status = 'complete'
+      AND ${accountColumn(database, 'account_quota_capture_attempts')} IS ?
+  ''',
+    [account],
+  );
+  return rows.single['latest'] as int?;
 }
 
 typedef _Capture = ({int observedAtMs, String status, String? error});

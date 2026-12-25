@@ -341,6 +341,63 @@ void main() {
     expect(windows.map((window) => (window as Map)['key']), ['codex:primary']);
   });
 
+  test('keeps a Codex window that only a degraded capture omits', () {
+    final database = sqlite3.open(databasePath);
+    _createCodexSchema(database);
+    _createCaptureAttempts(database);
+    _insertAttempt(database, _minutesFromNow(-10), 'complete');
+    _insertAttempt(database, _minutesFromNow(-5), 'degraded');
+    for (final (minute, slot) in [
+      (-10, 'primary'),
+      (-10, 'secondary'),
+      (-5, 'primary'),
+    ]) {
+      _insertCodexWindow(
+        database,
+        observedAt: _minutesFromNow(minute),
+        slot: slot,
+        usedPercent: 30,
+        resetsAt: _hoursFromNow(48),
+      );
+    }
+    database.close();
+
+    _run(databasePath, outputPath);
+    final providers = _document(outputPath)['providers']! as List;
+    final windows = (providers.single as Map)['windows'] as List;
+
+    expect(windows.map((window) => (window as Map)['key']), [
+      'codex:primary',
+      'codex:secondary',
+    ]);
+  });
+
+  test('exports no Codex window after a complete capture without windows', () {
+    final database = sqlite3.open(databasePath);
+    _createCodexSchema(database);
+    _createCaptureAttempts(database);
+    final latest = _minutesFromNow(-5);
+    _insertAttempt(database, _minutesFromNow(-10), 'complete');
+    _insertAttempt(database, latest, 'complete');
+    _insertCodexWindow(
+      database,
+      observedAt: _minutesFromNow(-10),
+      usedPercent: 30,
+      resetsAt: _hoursFromNow(48),
+    );
+    database.close();
+
+    _run(databasePath, outputPath);
+    final providers = _document(outputPath)['providers']! as List;
+    final codex = providers.single as Map;
+
+    expect(codex['windows'], isEmpty);
+    expect(
+      DateTime.parse(codex['observedAt'] as String).millisecondsSinceEpoch,
+      latest.millisecondsSinceEpoch,
+    );
+  });
+
   test('exports a database that holds one provider alone', () {
     final database = sqlite3.open(databasePath);
     _createCodexSchema(database);
@@ -675,6 +732,28 @@ void _createCodexSchema(Database database) {
       PRIMARY KEY (provider, observed_at_ms, bucket_key, window_slot)
     )
   ''');
+}
+
+void _createCaptureAttempts(Database database) {
+  database.execute('''
+    CREATE TABLE account_quota_capture_attempts (
+      provider TEXT NOT NULL,
+      observed_at_ms INTEGER NOT NULL,
+      status TEXT NOT NULL,
+      error_category TEXT
+    )
+  ''');
+}
+
+void _insertAttempt(Database database, DateTime observedAt, String status) {
+  database.execute(
+    "INSERT INTO account_quota_capture_attempts VALUES ('codex', ?, ?, ?)",
+    [
+      observedAt.millisecondsSinceEpoch,
+      status,
+      status == 'complete' ? null : 'rate_limits_by_limit_id_invalid',
+    ],
+  );
 }
 
 void _insertClaudeRow(
