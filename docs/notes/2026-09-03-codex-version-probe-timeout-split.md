@@ -58,3 +58,26 @@ sqlite3 "$HOME/.local/state/quota_connector/quota.sqlite3" \
 
 If nearly every former `codex_version_failed` row now reads `codex_version_timed_out` and still clusters with heavy local sessions, the load hypothesis holds and the remedy is a longer probe budget or a retry, not a Codex fix.
 If a meaningful share stays `codex_version_failed`, the probe is seeing a non-zero exit or an unexpected version line, and the next step is to capture the exit code and output shape without storing raw process text.
+
+## Result on 2026-12-26
+
+The stored attempts from 2026-09-03 03:10 UTC to 2026-12-26 contain these totals for the version-probe categories and for complete captures.
+Other failure categories are not listed.
+
+| Status   | Category                  | Rows  |
+| -------- | ------------------------- | ----- |
+| complete |                           | 29131 |
+| failed   | `codex_version_timed_out` | 147   |
+| failed   | `codex_version_failed`    | 2     |
+
+Nearly every version-probe failure is a timeout, so the split selects a longer probe budget or a retry.
+
+The decision is one retry.
+The connector runs `codex --version` a second time only when the first probe times out and its child process has exited.
+Each probe keeps the 5-second limit, and a second timeout reports `codex_version_timed_out`.
+One capture still writes one attempt row, so a `codex_version_timed_out` row written by a bundle with this change normally represents two timed-out probes.
+It represents one probe only when the exit of the first child process is not confirmed after the forced stop.
+
+Most failure runs are one attempt long at the capture cadence, which suggests that a second probe is likely to succeed.
+That is an inference: the success rate of an immediate retry was not measured.
+The load explanation is also still not measured, because these totals do not compare the failures with the machine load.
