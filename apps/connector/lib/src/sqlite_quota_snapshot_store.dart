@@ -4,6 +4,7 @@ import 'package:quota_core/quota_core.dart';
 import 'package:sqlite3/sqlite3.dart';
 
 import 'installation_secret.dart';
+import 'sqlite_claude_usage_attempt_store.dart';
 import 'sqlite_table_support.dart';
 
 final class SqliteQuotaSnapshotStore {
@@ -46,10 +47,13 @@ final class SqliteQuotaSnapshotStore {
   /// Binds even throttled sessions so a later login cannot claim them.
   /// An event without quota windows is bound but not stored, so it cannot
   /// consume the capture interval.
+  /// [beforeCommit] runs in the same transaction, so a write that it makes
+  /// succeeds or fails together with the observation.
   bool saveStatuslineObservation(
     ClaudeStatuslineSnapshot snapshot, {
     required String? account,
     required Duration captureInterval,
+    void Function(bool stored)? beforeCommit,
   }) {
     _database.execute('BEGIN IMMEDIATE');
     try {
@@ -65,6 +69,7 @@ final class SqliteQuotaSnapshotStore {
       if (eligible) {
         save(snapshot, account: account);
       }
+      beforeCommit?.call(eligible);
       _database.execute('COMMIT');
       return eligible;
     } on Object {
@@ -72,6 +77,17 @@ final class SqliteQuotaSnapshotStore {
       rethrow;
     }
   }
+
+  void saveUsageAttempt({
+    required DateTime observedAt,
+    required ClaudeUsageAttemptStatus status,
+    String? errorCategory,
+  }) => saveClaudeUsageAttempt(
+    _database,
+    observedAt: observedAt,
+    status: status,
+    errorCategory: errorCategory,
+  );
 
   /// The login metadata and the quota come from different sources, so a login
   /// switch can pair one account with the quota of another.

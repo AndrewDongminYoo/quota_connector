@@ -48,6 +48,7 @@ It must stay fail-open: it writes the original stdin back to standard output in 
 
 `SqliteQuotaSnapshotStore` (Claude) and `SqliteAccountQuotaWindowStore` (Codex) each run their own `CREATE TABLE IF NOT EXISTS` statements against the same database path on `open()`.
 Antigravity writes only normalized Gemini windows or failure categories to `antigravity_snapshots`.
+`capture-claude-usage` writes Claude windows through `SqliteQuotaSnapshotStore` and records each run in `claude_usage_capture_attempts`, which no reader queries.
 A database may contain only one provider, so readers use `tableExists` before accessing provider tables.
 Adding a table means adding its guard to the reader as well.
 

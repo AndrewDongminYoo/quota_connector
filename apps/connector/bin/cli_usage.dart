@@ -14,6 +14,13 @@ enum ConnectorCommand {
     requiredFlags: [CliFlag.database],
     example: 'quota_connector capture-antigravity $_sampleDatabase',
   ),
+  captureClaudeUsage(
+    'capture-claude-usage',
+    'Capture Claude quota when no session has reported it.',
+    'Requires a signed-in claude on PATH. Does not read stdin.',
+    requiredFlags: [CliFlag.database],
+    example: 'quota_connector capture-claude-usage $_sampleDatabase',
+  ),
   captureCodexRateLimits(
     'capture-codex-rate-limits',
     'Capture quota from the local Codex App Server.',
