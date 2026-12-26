@@ -3,8 +3,9 @@
 ## Scope
 
 Build a privacy-minimal personal connector for Claude and Codex usage state.
-The first delivery is a Claude status-line ingestion spike only.
-Do not add mobile UI, push relay, launchd installation, network calls, Codex integration, or automatic edits to `~/.claude` or `~/.codex` until a separately approved task requires them.
+The repository contains the connector CLI (`apps/connector`), the QuotaBar macOS app (`apps/macos`), the Flutter client (`apps/mobile`) and the shared parsers (`packages/quota_core`).
+Do not add new mobile UI, push relay, launchd installation, network calls or provider integrations until a separately approved task requires them.
+Do not add automatic edits to `~/.claude` or `~/.codex` until a separately approved task requires them.
 
 ## Data handling
 
@@ -24,4 +25,4 @@ Keep the status-line caller fail-open: an ingest failure must not alter its rend
 
 Run `dart test` for the affected package after every behavior change.
 Run the CLI against a fixture and inspect only normalized SQLite fields before claiming ingestion works.
-Do not install Trunk in this repository while the separate Trunk daemon-growth diagnosis is unresolved.
+Use the tracked Trunk configuration in `.trunk/trunk.yaml`, and keep its `--monitor=false` option.
