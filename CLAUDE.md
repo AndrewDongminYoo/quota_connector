@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Read `AGENTS.md` first
 
-`AGENTS.md` owns the binding constraints of this repository and is not restated here: the scope boundary for each milestone, the privacy contract for persisted data, the test-first requirement for production Dart code, and the standing prohibition on installing Trunk here.
+`AGENTS.md` owns the binding constraints of this repository and is not restated here: the scope boundary, the privacy contract for persisted data, the test-first requirement for production Dart code, and the Trunk configuration rule.
 `README.md` owns the user-facing installation paths, the `statusLine.command` wiring, and the measured latency tables.
 
 ## Commands
