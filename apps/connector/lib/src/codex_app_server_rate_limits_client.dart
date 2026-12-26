@@ -226,6 +226,20 @@ final class CodexAppServerRateLimitsClient {
   }
 
   Future<String> _verifyVersion(String resolvedExecutable) async {
+    final version =
+        await _probeVersion(resolvedExecutable) ??
+        await _probeVersion(resolvedExecutable);
+    if (version == null) {
+      throw const CodexCaptureFailure('codex_version_timed_out');
+    }
+    return version;
+  }
+
+  /// Returns null when the probe timed out and its child process has exited.
+  ///
+  /// A timed-out child without a confirmed exit throws instead, so that a second
+  /// probe never runs beside it.
+  Future<String?> _probeVersion(String resolvedExecutable) async {
     final CodexProcessHandle process;
     try {
       process = await _launcher.start(resolvedExecutable, const ['--version']);
@@ -260,10 +274,13 @@ final class CodexAppServerRateLimitsClient {
       }
       return match.group(1)!;
     } on TimeoutException {
-      await _stopTimedOutProcess(process);
+      final exited = await _stopTimedOutProcess(process);
       await _drainBounded(standardOutput, timeouts.terminateGrace);
       await _drainBounded(standardErrorDrain, timeouts.terminateGrace);
-      throw const CodexCaptureFailure('codex_version_timed_out');
+      if (!exited) {
+        throw const CodexCaptureFailure('codex_version_timed_out');
+      }
+      return null;
     } on CodexCaptureFailure {
       rethrow;
     } on Object {
@@ -295,13 +312,14 @@ final class CodexAppServerRateLimitsClient {
     return false;
   }
 
-  Future<void> _stopTimedOutProcess(CodexProcessHandle process) async {
+  /// Returns whether the exit is confirmed by a normally completed exit code.
+  Future<bool> _stopTimedOutProcess(CodexProcessHandle process) async {
     process.terminate();
-    if (await _exitsWithin(process, timeouts.terminateGrace)) {
-      return;
+    if (await _exitConfirmedWithin(process, timeouts.terminateGrace)) {
+      return true;
     }
     process.forceKill();
-    await _exitsWithin(process, timeouts.terminateGrace);
+    return _exitConfirmedWithin(process, timeouts.terminateGrace);
   }
 }
 
@@ -381,6 +399,19 @@ Future<bool> _exitsWithin(CodexProcessHandle process, Duration timeout) async {
     return false;
   } on Object {
     return true;
+  }
+}
+
+/// Unlike [_exitsWithin], treats an exit code error as an unconfirmed exit.
+Future<bool> _exitConfirmedWithin(
+  CodexProcessHandle process,
+  Duration timeout,
+) async {
+  try {
+    await process.exitCode.timeout(timeout);
+    return true;
+  } on Object {
+    return false;
   }
 }
 

@@ -390,3 +390,18 @@ Stop and split protocol or authentication into a separate spike if the work exce
 6. Add the `capture-codex-rate-limits` CLI command.
 7. Run one real privacy-minimal capture and inspect normalized rows only.
 8. Run the affected Dart formatting, analysis, tests, Node tests, CSpell, and Markdown checks.
+
+## Amendment on 2026-12-26: version-probe retry
+
+This amendment replaces the statement that retry and backoff behavior are outside this spike, and the "Retry or backoff policy" non-goal, for the `codex --version` probe only.
+All other retry and backoff behavior stays out of scope.
+
+- When the first `codex --version` probe times out, the client must stop its child process and run the probe one more time with the same resolved executable path.
+- The 5-second timeout applies to each probe, and there is no delay between the probes other than the bounded cleanup.
+- The second probe must not start until the first child process has exited.
+  If its exit is not confirmed after the forced stop, the client must return `codex_version_timed_out` without a second probe.
+- When the second probe also times out, the client must return `codex_version_timed_out` and must not start the App Server.
+- A non-zero exit, an unparsable version line, and a missing executable must not cause a retry.
+- One capture command writes one attempt row, whether or not a retry occurred.
+
+The observed totals and the reason for this decision are in `docs/notes/2026-09-03-codex-version-probe-timeout-split.md`.

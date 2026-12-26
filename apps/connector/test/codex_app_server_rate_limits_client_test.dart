@@ -211,6 +211,7 @@ void main() {
       final failure = await _captureFailure(client.read());
 
       expect(failure.category, 'codex_not_found');
+      expect(launcher.starts, hasLength(1));
       expect(failure.toString(), isNot(contains('private shell message')));
     },
   );
@@ -417,17 +418,116 @@ void main() {
     },
   );
 
-  test('bounds a version timeout and never starts the App Server', () async {
-    final version = FakeCodexProcessHandle(terminateExits: false);
-    final launcher = FakeCodexProcessLauncher([version]);
+  for (final scenario in [
+    (name: 'terminated', terminateExits: true),
+    (name: 'force-killed', terminateExits: false),
+  ]) {
+    test(
+      'retries the version once after the first child is ${scenario.name}',
+      () async {
+        final first = FakeCodexProcessHandle(
+          terminateExits: scenario.terminateExits,
+        );
+        final firstExitedAtStart = <bool>[];
+        final launcher = FakeCodexProcessLauncher([
+          first,
+          FakeCodexProcessHandle(
+            onCloseStdin: (process) {
+              process.emitStdout('codex-cli 0.150.0\n');
+              process.exit(0);
+            },
+          ),
+          _respondingAppServer(_validResult()),
+        ], onStart: () => firstExitedAtStart.add(first.hasExited));
+        var resolveCalls = 0;
+        final client = CodexAppServerRateLimitsClient(
+          launcher: launcher,
+          executableResolver: (_) {
+            resolveCalls += 1;
+            return '/resolved/codex';
+          },
+          clock: () => DateTime.parse('2026-08-27T00:00:00Z'),
+          timeouts: fastTimeouts,
+        );
+
+        final snapshot = await client.read();
+
+        expect(snapshot.sourceVersion, '0.150.0');
+        expect(resolveCalls, 1);
+        expect(
+          launcher.starts
+              .map((start) => (start.executable, start.arguments.join(' ')))
+              .toList(),
+          [
+            ('/resolved/codex', '--version'),
+            ('/resolved/codex', '--version'),
+            ('/resolved/codex', 'app-server'),
+          ],
+        );
+        expect(firstExitedAtStart, [false, true, true]);
+        expect(first.forceKilled, !scenario.terminateExits);
+      },
+    );
+  }
+
+  test('bounds two version timeouts and never starts the App Server', () async {
+    final versions = [
+      FakeCodexProcessHandle(terminateExits: false),
+      FakeCodexProcessHandle(terminateExits: false),
+    ];
+    final launcher = FakeCodexProcessLauncher([
+      ...versions,
+      _respondingAppServer(_validResult()),
+    ]);
+    final client = _client(launcher);
+
+    await _expectFailure(client.read(), 'codex_version_timed_out');
+
+    expect(launcher.starts.map((start) => start.arguments.join(' ')), [
+      '--version',
+      '--version',
+    ]);
+    for (final version in versions) {
+      expect(version.terminated, isTrue);
+      expect(version.forceKilled, isTrue);
+      expect(version.hasExited, isTrue);
+    }
+  });
+
+  test('does not retry while the timed-out version child is alive', () async {
+    final version = FakeCodexProcessHandle(
+      terminateExits: false,
+      forceKillExits: false,
+    );
+    final launcher = FakeCodexProcessLauncher([
+      version,
+      FakeCodexProcessHandle.version('codex-cli 0.150.0'),
+      _respondingAppServer(_validResult()),
+    ]);
     final client = _client(launcher);
 
     await _expectFailure(client.read(), 'codex_version_timed_out');
 
     expect(launcher.starts, hasLength(1));
-    expect(version.terminated, isTrue);
     expect(version.forceKilled, isTrue);
-    expect(version.hasExited, isTrue);
+    expect(version.hasExited, isFalse);
+  });
+
+  test('does not retry when the version child exit is unconfirmed', () async {
+    final version = FakeCodexProcessHandle(
+      terminateExitError: StateError('exit status is unavailable'),
+    );
+    final launcher = FakeCodexProcessLauncher([
+      version,
+      FakeCodexProcessHandle.version('codex-cli 0.150.0'),
+      _respondingAppServer(_validResult()),
+    ]);
+    final client = _client(launcher);
+
+    await _expectFailure(client.read(), 'codex_version_timed_out');
+
+    expect(launcher.starts, hasLength(1));
+    expect(version.forceKilled, isTrue);
   });
 
   test('keeps a non-zero version exit in codex_version_failed', () async {
