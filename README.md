@@ -140,6 +140,52 @@ Each reading is unassigned because the response supplies no reliable account ide
 Export state after capture to refresh the clients.
 Use a separate database per login to avoid mixing unassigned histories.
 
+## Capture Claude usage without a session
+
+The status line reports quota only while an interactive session renders it.
+This command is a low-frequency backup for the current login:
+
+```sh
+quota_connector capture-claude-usage --database "$HOME/.local/state/quota_connector/quota.sqlite3"
+```
+
+It answers `"skipped": true` and starts nothing when the latest observation of the current account is less than 30 minutes old.
+Otherwise it runs `claude -p '/usage'` once with JSON output, closed input, no tools, no saved session and a 60-second timeout.
+Claude Code contacts Anthropic using its own authentication, and the run makes no model request.
+The connector reads the account and organization UUIDs from the local Claude configuration and never reads the OAuth credentials.
+It passes only the variables that find the login and configure a proxy or certificates, so an API key or token in the environment cannot select another account.
+
+Only the current login is covered.
+Other accounts keep their last observation, and a login change during the run stores nothing.
+The connector stores the 5-hour and 7-day windows as a normal Claude observation, and it records the time, status and failure category of each run.
+A run that the session, account or interval check rejects is also reported as skipped.
+
+The usage report format is [documented as experimental](https://code.claude.com/docs/en/agent-sdk/typescript#sdkusagereport) and was tested against Claude Code 2.1.358.
+A setup without a claude.ai login, such as one that uses only an API key, fails with `claude_login_missing` before Claude Code starts.
+A run whose output has no report, as in older versions, fails with `claude_usage_report_missing`.
+The [capture specification](docs/specs/2026-12-26-claude-usage-backup-capture.md) lists every failure category.
+
+Scheduling is a manual step, and 30 minutes is the intended cadence.
+A run that finds a fresh observation leaves the capture to the next run, so a reading can become about one hour old.
+A LaunchAgent does not inherit the shell `PATH`, so include the directory that contains `claude`:
+
+```xml
+<key>EnvironmentVariables</key>
+<dict>
+  <key>PATH</key>
+  <string>/absolute/path/to/claude/directory:/usr/bin:/bin</string>
+</dict>
+<key>ProgramArguments</key>
+<array>
+  <string>/absolute/path/to/bundle/bin/quota_connector</string>
+  <string>capture-claude-usage</string>
+  <string>--database</string>
+  <string>/absolute/path/to/quota.sqlite3</string>
+</array>
+<key>StartInterval</key>
+<integer>1800</integer>
+```
+
 ## Inspect the latest observations
 
 The user-local PATH entry reads the latest stored Claude row and the complete latest Codex observation without modifying the SQLite database:
@@ -256,7 +302,7 @@ The interpretation is the point of the command. The stored numbers mislead when 
 - `projection` says whether the current pace runs out before the window turns over, giving `usedPercentAtReset` and an `exhaustedAt` when it does. It is withheld for a sliding boundary and for fewer than three observations, and `sampleCount` always reports how many observations backed it.
 
 `generatedAt` is how a client detects a Mac that stopped reporting. That failure is silent: when the capture job dies nothing is written and the last document simply stays.
-For Codex, `capture` repeats the last capture status, which separates a sleeping Mac from a failing capture. Claude records no capture attempts, so its `capture` is null and its observation age is the only signal.
+For Codex, `capture` repeats the last capture status, which separates a sleeping Mac from a failing capture. The document does not include Claude usage runs, so its `capture` is null and its observation age is the only signal.
 
 `service` carries the latest provider status poll for each provider, with its own `observedAt`, the poll's own `status` and `error` in the shape of `capture`, and the watched components with the status value that the provider published.
 It is null for a provider whose database has never recorded a poll.

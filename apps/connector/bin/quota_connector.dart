@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:quota_connector/src/antigravity.dart';
+import 'package:quota_connector/src/capture_claude_usage_command.dart';
 import 'package:quota_connector/src/capture_codex_rate_limits_command.dart';
 import 'package:quota_connector/src/capture_provider_status_command.dart';
 import 'package:quota_connector/src/export_state_command.dart';
@@ -41,6 +42,9 @@ Future<void> main(List<String> arguments) async {
   switch (command) {
     case ConnectorCommand.captureAntigravity:
       final result = await CaptureAntigravityCommand().run(options);
+      _writeResult(result.exitCode, result.payload);
+    case ConnectorCommand.captureClaudeUsage:
+      final result = await CaptureClaudeUsageCommand().run(options);
       _writeResult(result.exitCode, result.payload);
     case ConnectorCommand.captureCodexRateLimits:
       final result = await CaptureCodexRateLimitsCommand().run(options);

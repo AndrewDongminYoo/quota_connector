@@ -5,6 +5,7 @@ import 'package:test/test.dart';
 
 const _commands = {
   'capture-antigravity': ['--database'],
+  'capture-claude-usage': ['--database'],
   'capture-codex-rate-limits': ['--database'],
   'capture-provider-status': ['--database', '--json'],
   'export-state': ['--database', '--json', '--output'],
@@ -56,6 +57,7 @@ void main() {
   }
 
   final invalidCases = <({List<String> arguments, String hint})>[
+    (arguments: ['capture-claude-usage'], hint: '--database is required'),
     (arguments: ['ingest-claude-statusline'], hint: '--database is required'),
     (
       arguments: ['ingest-claude-statusline', '--database'],
