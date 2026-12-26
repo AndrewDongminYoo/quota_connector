@@ -11,10 +11,12 @@ typedef FakeLineHandler = void Function(
 final class FakeCodexProcessLauncher implements CodexProcessLauncher {
   FakeCodexProcessLauncher(
     Iterable<FakeCodexProcessHandle> processes, {
+    this.onStart,
     this.startError,
   }) : _processes = List.of(processes);
 
   final List<FakeCodexProcessHandle> _processes;
+  final void Function()? onStart;
   final Object? startError;
   final List<({String executable, List<String> arguments})> starts = [];
 
@@ -23,6 +25,7 @@ final class FakeCodexProcessLauncher implements CodexProcessLauncher {
     String executable,
     List<String> arguments,
   ) async {
+    onStart?.call();
     starts.add((executable: executable, arguments: List.of(arguments)));
     final error = startError;
     if (error != null) {
@@ -39,6 +42,7 @@ final class FakeCodexProcessHandle implements CodexProcessHandle {
   FakeCodexProcessHandle({
     this.onLine,
     this.onCloseStdin,
+    this.terminateExitError,
     this.terminateExits = true,
     this.forceKillExits = true,
   }) {
@@ -58,6 +62,7 @@ final class FakeCodexProcessHandle implements CodexProcessHandle {
 
   final FakeLineHandler? onLine;
   final void Function(FakeCodexProcessHandle process)? onCloseStdin;
+  final Object? terminateExitError;
   final bool terminateExits;
   final bool forceKillExits;
 
@@ -100,7 +105,10 @@ final class FakeCodexProcessHandle implements CodexProcessHandle {
   @override
   bool terminate() {
     terminated = true;
-    if (terminateExits) {
+    final error = terminateExitError;
+    if (error != null) {
+      _exitCode.completeError(error);
+    } else if (terminateExits) {
       exit(-15);
     }
     return true;

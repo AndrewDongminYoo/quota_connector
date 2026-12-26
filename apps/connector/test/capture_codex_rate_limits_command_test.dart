@@ -1,9 +1,12 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:quota_connector/quota_connector.dart';
 import 'package:quota_core/quota_core.dart';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:test/test.dart';
+
+import 'support/fake_codex_process.dart';
 
 void main() {
   late Directory temporaryDirectory;
@@ -130,6 +133,83 @@ void main() {
     ''').single['count'];
     expect(snapshotCount, 0);
   });
+
+  for (final scenario in [
+    (
+      name: 'a version retry succeeds',
+      retrySucceeds: true,
+      sourceVersion: '0.150.0',
+      status: 'complete',
+      errorCategory: null,
+    ),
+    (
+      name: 'both version probes time out',
+      retrySucceeds: false,
+      sourceVersion: null,
+      status: 'failed',
+      errorCategory: 'codex_version_timed_out',
+    ),
+  ]) {
+    test('records one attempt when ${scenario.name}', () async {
+      final launcher = FakeCodexProcessLauncher([
+        FakeCodexProcessHandle(),
+        FakeCodexProcessHandle(
+          onCloseStdin: scenario.retrySucceeds
+              ? (process) {
+                  process.emitStdout('codex-cli 0.150.0\n');
+                  process.exit(0);
+                }
+              : null,
+        ),
+        FakeCodexProcessHandle(
+          onLine: (process, line) {
+            final id = (jsonDecode(line) as Map)['id'];
+            if (id == 0) {
+              process.emitJson({'id': id, 'result': <String, Object?>{}});
+            } else if (id == 1) {
+              process.emitJson({
+                'id': id,
+                'result': {
+                  'rateLimits': {
+                    'limitId': 'codex',
+                    'primary': null,
+                    'secondary': null,
+                  },
+                },
+              });
+            }
+          },
+          onCloseStdin: (process) => process.exit(0),
+        ),
+      ]);
+      final client = CodexAppServerRateLimitsClient(
+        launcher: launcher,
+        executableResolver: (executable) => executable,
+        timeouts: const CodexAppServerTimeouts(
+          version: Duration(milliseconds: 30),
+        ),
+      );
+      final command = CaptureCodexRateLimitsCommand(
+        readRateLimits: client.read,
+      );
+
+      await command.run(['--database', databasePath]);
+
+      expect(
+        launcher.starts.where((start) => start.arguments.single == '--version'),
+        hasLength(2),
+      );
+      final database = sqlite3.open(databasePath);
+      addTearDown(database.close);
+      final attempt = database.select('''
+        SELECT source_version, status, error_category
+        FROM account_quota_capture_attempts
+      ''').single;
+      expect(attempt['source_version'], scenario.sourceVersion);
+      expect(attempt['status'], scenario.status);
+      expect(attempt['error_category'], scenario.errorCategory);
+    });
+  }
 
   test('reports persistence failure without exposing SQLite text', () async {
     final command = CaptureCodexRateLimitsCommand(
