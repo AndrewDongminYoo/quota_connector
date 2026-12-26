@@ -9,6 +9,7 @@ evenodd
 HMAC
 lookback
 LSUIElement
+OLDPWD
 osascript
 quotaconnector
 statusline
