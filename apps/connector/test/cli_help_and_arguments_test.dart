@@ -18,6 +18,7 @@ const _commands = {
     '--json',
     '--registration-file',
   ],
+  'notify-capture-failures': ['--database', '--dry-run', '--json'],
   'notify-quota-reissues': ['--database', '--dry-run', '--json'],
 };
 
