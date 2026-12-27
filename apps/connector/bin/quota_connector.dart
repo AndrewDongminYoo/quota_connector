@@ -10,6 +10,7 @@ import 'package:quota_connector/src/ingest_claude_statusline_command.dart';
 import 'package:quota_connector/src/inspect_latest_command.dart';
 import 'package:quota_connector/src/inspect_resets_command.dart';
 import 'package:quota_connector/src/monitor_provider_status_command.dart';
+import 'package:quota_connector/src/notify_capture_failures_command.dart';
 import 'package:quota_connector/src/notify_quota_reissues_command.dart';
 
 import 'cli_usage.dart';
@@ -69,6 +70,9 @@ Future<void> main(List<String> arguments) async {
       _writeResult(result.exitCode, result.payload);
     case ConnectorCommand.monitorProviderStatus:
       final result = await MonitorProviderStatusCommand().run(options);
+      _writeResult(result.exitCode, result.payload);
+    case ConnectorCommand.notifyCaptureFailures:
+      final result = await const NotifyCaptureFailuresCommand().run(options);
       _writeResult(result.exitCode, result.payload);
     case ConnectorCommand.notifyQuotaReissues:
       final result = await const NotifyQuotaReissuesCommand().run(options);

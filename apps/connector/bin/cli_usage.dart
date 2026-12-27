@@ -82,6 +82,17 @@ enum ConnectorCommand {
         'quota_connector monitor-provider-status --json --dry-run $_sampleDatabase',
     seedDatabase: true,
   ),
+  notifyCaptureFailures(
+    'notify-capture-failures',
+    'Announce or preview a long run of failed Codex captures.',
+    'Requires a readable quota database. Sends macOS notifications through '
+        'QuotaBar. Set QUOTA_BAR_APP for a custom app location. Does not read stdin.',
+    requiredFlags: [CliFlag.json],
+    optionalFlags: [CliFlag.database, CliFlag.dryRun],
+    example:
+        'quota_connector notify-capture-failures --json --dry-run $_sampleDatabase',
+    seedDatabase: true,
+  ),
   notifyQuotaReissues(
     'notify-quota-reissues',
     'Announce or preview newly detected quota window re-issues.',

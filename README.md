@@ -239,6 +239,7 @@ Rollback restores the original renderer command without deleting the installed b
 ## Preview notifications
 
 Add `--dry-run` to `notify-quota-reissues --json` or `monitor-provider-status --json --database <absolute-path>` to preview pending and suppressed transitions without claiming them or loading credentials.
+`notify-capture-failures --json --dry-run` reports whether an alert is pending without claiming it.
 Antigravity tracks Gemini exhaustion and recovery separately for each window.
 A missing bucket or reset timestamp change alone never triggers an alert.
 
@@ -277,6 +278,50 @@ The LaunchAgent runs the app bundle's notification command, so the menu bar can 
 <array>
   <string>/absolute/path/to/bundle/bin/quota_connector</string>
   <string>notify-quota-reissues</string>
+  <string>--json</string>
+  <string>--database</string>
+  <string>/absolute/path/to/quota.sqlite3</string>
+</array>
+<key>StartInterval</key>
+<integer>300</integer>
+```
+
+## Notify when Codex capture keeps failing
+
+`notify-capture-failures` sends one native macOS notification when Codex capture has failed 6 times in a row, which is about 30 minutes at a five-minute cadence.
+It uses the same QuotaBar app, notification permission and `QUOTA_BAR_APP` setting as the re-issue notifier:
+
+```sh
+QUOTA_BAR_APP=/absolute/path/to/QuotaBar.app quota_connector notify-capture-failures \
+  --json --database /absolute/path/to/quota.sqlite3
+```
+
+It answers with what it did, for example `{"accepted":true,"failedAttempts":6,"recorded":1,"delivered":1,"failed":0}`.
+`failedAttempts` is the length of the current run of failures.
+A `complete` or `degraded` capture of any account ends the run, and a later run can alert again.
+
+The Korean text gives the number of failed attempts and the latest cause.
+Each run is announced at most once, and there is no recovery alert.
+Runs that ended before the command looks are never announced, but a run that is still current on the first use is.
+If the app or permission is unavailable, the command reports `notification_unavailable` and the next run can still alert.
+A failed delivery is reported in `failed` and is not retried.
+`codex_capture_failure_notifications` in the database records each announced run.
+
+The command cannot detect a capture job that no longer runs, because such a job stores no failed attempt.
+
+Scheduling is a manual step.
+Use a separate LaunchAgent that matches the Codex capture cadence, and omit `EnvironmentVariables` if the app is `/Applications/QuotaBar.app`:
+
+```xml
+<key>EnvironmentVariables</key>
+<dict>
+  <key>QUOTA_BAR_APP</key>
+  <string>/absolute/path/to/QuotaBar.app</string>
+</dict>
+<key>ProgramArguments</key>
+<array>
+  <string>/absolute/path/to/bundle/bin/quota_connector</string>
+  <string>notify-capture-failures</string>
   <string>--json</string>
   <string>--database</string>
   <string>/absolute/path/to/quota.sqlite3</string>
